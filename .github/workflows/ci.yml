@@ -64,7 +64,7 @@ jobs:
       - name: Pack
         run: |
           for proj in src/AspNetDebugDashboard src/AspNetDebugDashboard.Mcp src/AspNetDebugDashboard.Suite \
-                      src/AspNetMailbox src/AspNetFlags src/AspNetJobs src/AspNetVitals; do
+                      src/AspNetMailbox src/AspNetFlags src/AspNetJobs src/AspNetVitals src/AspNetDebugDashboard.Aspire; do
             dotnet pack "$proj" -c Release --no-build -o artifacts
           done
 

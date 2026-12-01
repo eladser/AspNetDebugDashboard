@@ -2,6 +2,11 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versions follow [SemVer](https://semver.org).
 
+## [2.7.0] - Unreleased
+
+### Added
+- New package `AspNetDebugDashboard.Aspire` 1.0.0 (.NET 10, Aspire.Hosting 17). `WithDebugDashboard()` on an AppHost resource adds a "Debug dashboard" link in the Aspire dashboard's resource table and details, pointing at `/_debug` on the https endpoint, or http if there is none. `WithDebugDashboard("/dev/debug")` for a custom path. Nothing changes in the dashboard package itself.
+
 ## [2.6.0] - 2026-12-02
 
 No setup changes. EF Core capture works as before.
