@@ -50,8 +50,8 @@ public sealed class DbActivityObserver : IHostedService
             ShouldListenTo = src => Array.IndexOf(Sources, src.Name) >= 0,
             // AllData, not AllDataAndRecorded: the activity gets created for us, but the
             // app's own OpenTelemetry export doesn't start picking it up
-            Sample = Sample,
-            SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllData,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => Sample(),
+            SampleUsingParentId = (ref ActivityCreationOptions<string> _) => Sample(),
             ActivityStarted = OnStarted,
             ActivityStopped = OnStopped,
         };
@@ -66,7 +66,16 @@ public sealed class DbActivityObserver : IHostedService
         return Task.CompletedTask;
     }
 
-    internal static ActivitySamplingResult Sample(ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData;
+    // Only ask for the span when it would be recorded: in a request this host serves, with no
+    // EF command of its own running. Everything else (background work, EF's commands) is left
+    // exactly as it was without this listener.
+    internal ActivitySamplingResult Sample()
+    {
+        var scope = DebugContext.Current.Value;
+        return scope is not null && _debugContext.GetActiveRequest(scope.RequestId) is not null && !SqlCapture.InFlight(scope)
+            ? ActivitySamplingResult.AllData
+            : ActivitySamplingResult.None;
+    }
 
     // Runs on the caller's flow, so the request scope is still there. The text tag may not
     // be set yet (providers add it after the span starts), so it's read again at the end.
@@ -83,9 +92,10 @@ public sealed class DbActivityObserver : IHostedService
 
             _inFlight.AddOrUpdate(activity, new Pending(scope.RequestId, _debugContext.OffsetMs(scope)));
         }
-        catch
+        catch (Exception ex)
         {
             // capture must never take the app's command down with it
+            _logger?.LogDebug(ex, "Could not track a database span");
         }
     }
 
@@ -112,8 +122,9 @@ public sealed class DbActivityObserver : IHostedService
 
             SqlCapture.Record(entry, _debugContext, _serviceProvider.GetRequiredService<IDebugStorage>(), _logger, config.EmitActivities);
         }
-        catch
+        catch (Exception ex)
         {
+            _logger?.LogDebug(ex, "Could not record a database span");
         }
     }
 

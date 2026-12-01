@@ -133,24 +133,24 @@ public class DebugCommandInterceptor : DbCommandInterceptor
     private static void Begin(DbCommand command)
     {
         SqlCapture.Claim(command);
-        SqlCapture.Enter(DebugContext.Current.Value);
+        SqlCapture.Enter(command);
     }
 
     public override void CommandCanceled(DbCommand command, CommandEndEventData eventData)
     {
-        SqlCapture.Leave(DebugContext.Current.Value);
+        SqlCapture.Leave(command);
         base.CommandCanceled(command, eventData);
     }
 
     public override Task CommandCanceledAsync(DbCommand command, CommandEndEventData eventData, CancellationToken cancellationToken = default)
     {
-        SqlCapture.Leave(DebugContext.Current.Value);
+        SqlCapture.Leave(command);
         return base.CommandCanceledAsync(command, eventData, cancellationToken);
     }
 
     private void Log(DbCommand command, TimeSpan duration, bool success, string? error, int? rowsAffected)
     {
-        SqlCapture.Leave(DebugContext.Current.Value);
+        SqlCapture.Leave(command);
 
         var config = _serviceProvider.GetService<IOptions<DebugConfiguration>>()?.Value;
         if (config is not { LogSqlQueries: true }) return;

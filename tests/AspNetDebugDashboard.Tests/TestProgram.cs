@@ -214,8 +214,9 @@ app.MapGet("/test-sqlserver", async context =>
         conn.Execute("select 1");
     }
 
+    var efCs = new SqlConnectionStringBuilder(cs) { InitialCatalog = $"dash_net{Environment.Version.Major}" }.ConnectionString;
     var opts = new DbContextOptionsBuilder<WidgetContext>()
-        .UseSqlServer(cs)
+        .UseSqlServer(efCs)
         .AddInterceptors(context.RequestServices.GetRequiredService<DebugCommandInterceptor>())
         .Options;
     await using (var db = new WidgetContext(opts))
@@ -239,8 +240,10 @@ app.MapGet("/test-postgres", async context =>
         await wrapped.QueryAsync<int>("select @w as w", new { w = 7 });
     }
 
+    // dotnet test runs net8/net10/net11 at once; each gets its own database for EF's tables
+    var efCs = new NpgsqlConnectionStringBuilder(cs) { Database = $"dash_net{Environment.Version.Major}" }.ConnectionString;
     var opts = new DbContextOptionsBuilder<WidgetContext>()
-        .UseNpgsql(cs)
+        .UseNpgsql(efCs)
         .AddInterceptors(context.RequestServices.GetRequiredService<DebugCommandInterceptor>())
         .Options;
     await using (var db = new WidgetContext(opts))

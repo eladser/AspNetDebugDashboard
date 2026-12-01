@@ -22,7 +22,9 @@ public static class DebugDashboardExtensions
             if (ep is not { Exists: true }) ep = ctx.GetEndpoint("http");
 
             var url = ep is { Exists: true } ? ep.Url : null;
-            if (string.IsNullOrEmpty(url)) return;
+            // an endpoint can be named "http" and still not serve http (a gRPC or tcp one, say)
+            if (url is null || !(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                 url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return;
 
             ctx.Urls.Add(new ResourceUrlAnnotation
             {

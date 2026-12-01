@@ -219,14 +219,45 @@ public class DbActivityObserverTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Sampling_gives_data_but_not_recorded()
+    public void Sampling_gives_data_but_not_recorded_inside_a_request()
     {
-        var opts = default(ActivityCreationOptions<ActivityContext>);
-        DbActivityObserver.Sample(ref opts).Should().Be(ActivitySamplingResult.AllData);
+        InRequest();
+        _observer.Sample().Should().Be(ActivitySamplingResult.AllData);
 
         using var a = _npgsql.StartActivity("Execute")!;
         a.IsAllDataRequested.Should().BeTrue();
         a.Recorded.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Outside_a_request_or_while_ef_runs_the_span_isnt_asked_for()
+    {
+        DebugContext.Current.Value = null;
+        _observer.Sample().Should().Be(ActivitySamplingResult.None);
+
+        var (_, scope) = InRequest();
+        SqlCapture.Enter(scope);
+        try { _observer.Sample().Should().Be(ActivitySamplingResult.None); }
+        finally { SqlCapture.Leave(scope); }
+    }
+
+    [Fact]
+    public void A_command_leaves_under_the_scope_it_entered_with_even_if_the_ambient_one_changed()
+    {
+        var (_, scope) = InRequest();
+        using var conn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+        using var cmd = conn.CreateCommand();
+        SqlCapture.Enter(cmd);
+        SqlCapture.InFlight(scope).Should().BeTrue();
+
+        DebugContext.Current.Value = null; // Executed runs with a different ambient scope
+        SqlCapture.Leave(cmd);
+        SqlCapture.InFlight(scope).Should().BeFalse();
+
+        SqlCapture.Enter(scope); // another command in flight
+        SqlCapture.Leave(cmd);   // a second Leave for the first one takes nothing
+        SqlCapture.InFlight(scope).Should().BeTrue();
+        SqlCapture.Leave(scope);
     }
 
     [Fact]

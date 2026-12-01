@@ -49,6 +49,24 @@ internal static class SqlCapture
 
     internal static bool InFlight(RequestScope scope) => Flights.TryGetValue(scope, out var f) && f.N > 0;
 
+    // EF's Executed/Failed/Canceled callbacks can't be trusted to see the same ambient scope
+    // as Executing did, so the scope a command entered under is kept with the command, and a
+    // second Leave for it finds nothing instead of taking another command's count.
+    private static readonly ConditionalWeakTable<DbCommand, RequestScope> Entered = new();
+
+    internal static void Enter(DbCommand command)
+    {
+        var scope = DebugContext.Current.Value;
+        if (scope is null || !Active) return;
+        Entered.AddOrUpdate(command, scope);
+        Enter(scope);
+    }
+
+    internal static void Leave(DbCommand command)
+    {
+        if (Entered.TryGetValue(command, out var scope) && Entered.Remove(command)) Leave(scope);
+    }
+
     // Wired by UseDebugDashboard when the dashboard is active, for the static
     // WithDebugDashboard() extension, which has no service provider to ask.
     internal static Sink? Current => _sink;
