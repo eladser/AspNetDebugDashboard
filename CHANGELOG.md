@@ -2,6 +2,19 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versions follow [SemVer](https://semver.org).
 
+## [2.6.0] - 2026-12-02
+
+No setup changes. EF Core capture works as before.
+
+### Added
+- Dapper and plain ADO.NET queries on SQL Server are captured with no setup. SqlClient reports every command through its `SqlClientDiagnosticListener` events, and the dashboard records each one with its text, parameters, duration, error, and timeline offset, attached to the request that ran it. EF Core's commands fire the same events; the interceptor now claims them before they run, so each EF query is still recorded once. Works with Microsoft.Data.SqlClient and System.Data.SqlClient without referencing either. New option `CaptureAdoNet` (default `true`) turns it off.
+- `connection.WithDebugDashboard()` for providers that don't report their commands (SQLite, Npgsql, MySqlConnector): it wraps a `DbConnection` so the commands run on it are recorded, with parameters and rows affected. When the dashboard isn't active it returns the connection unchanged. Code that casts the wrapper back to the provider's own connection type needs the original.
+- The dashboard's address is logged at startup (`Debug dashboard: http://localhost:5000/_debug`), once per server address, when the dashboard is active. Aspire's console log view shows it as a link.
+- Sample: `GET /api/orders/report-dapper`, the N+1 report through Dapper on a wrapped SQLite connection, with `?batched=true` for the fixed version.
+
+### Changed
+- Sample app: Microsoft.EntityFrameworkCore.Sqlite 10.0.9 to 10.0.12, which clears GHSA-2m69-gcr7-jv3q in the bundled SQLite.
+
 ## [2.5.0] - 2026-11-17
 
 No new options and no setup changes. Entries stored by earlier versions load as they are; they have no timing offsets, so their detail opens on Summary.

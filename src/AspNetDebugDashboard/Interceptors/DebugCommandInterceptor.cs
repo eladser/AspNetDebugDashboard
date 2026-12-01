@@ -1,3 +1,4 @@
+using AspNetDebugDashboard.Capture;
 using AspNetDebugDashboard.Core.Models;
 using AspNetDebugDashboard.Core.Services;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -80,85 +81,78 @@ public class DebugCommandInterceptor : DbCommandInterceptor
         base.CommandFailed(command, eventData);
     }
 
-    // Attach synchronously so the entry is on the request before it completes; the
-    // storage write runs in the background and never holds up the app's command.
+    // Claimed before the provider runs it, so the SqlClient listener (which sees EF's
+    // commands too) doesn't record them a second time.
+    public override InterceptionResult<DbDataReader> ReaderExecuting(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+    {
+        SqlCapture.Claim(command);
+        return base.ReaderExecuting(command, eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        SqlCapture.Claim(command);
+        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override InterceptionResult<int> NonQueryExecuting(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+    {
+        SqlCapture.Claim(command);
+        return base.NonQueryExecuting(command, eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        SqlCapture.Claim(command);
+        return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override InterceptionResult<object> ScalarExecuting(
+        DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+    {
+        SqlCapture.Claim(command);
+        return base.ScalarExecuting(command, eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
+        CancellationToken cancellationToken = default)
+    {
+        SqlCapture.Claim(command);
+        return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
     private void Log(DbCommand command, TimeSpan duration, bool success, string? error, int? rowsAffected)
     {
-        var entry = BuildEntry(command, duration, success, error, rowsAffected);
-        if (entry == null) return;
+        var config = _serviceProvider.GetService<IOptions<DebugConfiguration>>()?.Value;
+        if (config is not { LogSqlQueries: true }) return;
 
-        if (!string.IsNullOrEmpty(entry.RequestId))
-        {
-            _serviceProvider.GetService<DebugContext>()?.AddSqlQuery(entry.RequestId, entry);
-        }
+        var env = _serviceProvider.GetService<IWebHostEnvironment>();
+        if (env == null || !DebugDashboardAccess.IsActive(config, env)) return;
 
         // The scope behind _serviceProvider can be gone by the time the background work
         // runs (last query of a request, host shutdown), so resolve everything up front.
         var storage = _serviceProvider.GetService<IDebugStorage>();
         if (storage == null) return;
+        var context = _serviceProvider.GetService<DebugContext>();
         var logger = _serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<DebugCommandInterceptor>();
-        var emit = _serviceProvider.GetService<IOptions<DebugConfiguration>>()?.Value.EmitActivities == true;
 
-        _ = Task.Run(() => StoreAsync(storage, logger, emit, entry));
-    }
-
-    // Snapshot everything we need from the DbCommand synchronously, since it may be
-    // disposed or reused by the time a background store task runs.
-    private SqlQueryEntry? BuildEntry(DbCommand command, TimeSpan duration, bool success, string? error, int? rowsAffected)
-    {
-        var config = _serviceProvider.GetService<IOptions<DebugConfiguration>>()?.Value;
-        if (config is not { LogSqlQueries: true }) return null;
-
-        var env = _serviceProvider.GetService<IWebHostEnvironment>();
-        if (env == null || !DebugDashboardAccess.IsActive(config, env)) return null;
-
-        var httpContextAccessor = _serviceProvider.GetService<IHttpContextAccessor>();
-        var requestId = httpContextAccessor?.HttpContext?.TraceIdentifier;
-        var ms = (long)duration.TotalMilliseconds;
+        var requestId = _serviceProvider.GetService<IHttpContextAccessor>()?.HttpContext?.TraceIdentifier;
 
         // EF reports the callback after the command ran, so the start is now minus its duration
-        var offset = _serviceProvider.GetService<DebugContext>()?.OffsetMs(DebugContext.Current.Value);
+        var offset = context?.OffsetMs(DebugContext.Current.Value) - duration.TotalMilliseconds;
 
-        return new SqlQueryEntry
-        {
-            Query = command.CommandText,
-            Parameters = GetParameters(command),
-            ExecutionTimeMs = ms,
-            DurationMs = DebugContext.RoundMs(duration.TotalMilliseconds),
-            StartOffsetMs = offset is double o ? DebugContext.RoundMs(o - duration.TotalMilliseconds) : null,
-            RowsAffected = rowsAffected ?? 0,
-            RequestId = requestId ?? string.Empty,
-            Database = command.Connection?.Database,
-            IsSuccessful = success,
-            Error = error,
-            IsSlowQuery = ms >= config.SlowQueryThresholdMs,
-        };
-    }
+        // Snapshot everything from the DbCommand now, it may be disposed or reused by the
+        // time the background store runs.
+        var entry = SqlCapture.Entry(config, requestId, command.CommandText, SqlCapture.Parameters(command),
+            duration, offset, success, error, rowsAffected, command.Connection?.Database);
 
-    private static async Task StoreAsync(IDebugStorage storage, ILogger? logger, bool emit, SqlQueryEntry entry)
-    {
-        try
-        {
-            await storage.StoreSqlQueryAsync(entry);
-
-            if (emit) DebugTelemetry.RecordQuery(entry);
-        }
-        catch (Exception ex)
-        {
-            // a failure to record a query must never take the app down with it
-            try { logger?.LogWarning(ex, "Could not store SQL query"); }
-            catch { }
-        }
-    }
-
-    private static Dictionary<string, object> GetParameters(DbCommand command)
-    {
-        var parameters = new Dictionary<string, object>();
-        foreach (DbParameter parameter in command.Parameters)
-        {
-            var value = parameter.Value;
-            parameters[parameter.ParameterName] = value == null || value == DBNull.Value ? "NULL" : value;
-        }
-        return parameters;
+        SqlCapture.Record(entry, context, storage, logger, config.EmitActivities);
     }
 }

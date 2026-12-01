@@ -1,10 +1,13 @@
+using AspNetDebugDashboard.Capture;
 using AspNetDebugDashboard.Core.Models;
 using AspNetDebugDashboard.Core.Services;
 using AspNetDebugDashboard.Middleware;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace AspNetDebugDashboard.Extensions;
@@ -75,6 +78,27 @@ public static class ApplicationBuilderExtensions
         // Same deal for the static DebugLogger: it stays a no-op until the dashboard is active.
         DebugLogger.SetServiceProvider(app.ApplicationServices);
 
+        // And for WithDebugDashboard(): until now it hands connections back unwrapped.
+        var loggers = app.ApplicationServices.GetService<ILoggerFactory>();
+        var sqlSink = SqlCapture.Attach(storage, debugContext, dumpConfig, loggers?.CreateLogger("AspNetDebugDashboard.Sql"));
+        var lifetime = app.ApplicationServices.GetService<IHostApplicationLifetime>();
+        lifetime?.ApplicationStopping.Register(() => SqlCapture.Detach(sqlSink));
+
+        // Say where the dashboard is once the server knows its addresses. Aspire's console
+        // log view turns this into a link.
+        var addresses = app.ServerFeatures.Get<IServerAddressesFeature>();
+        var startLog = loggers?.CreateLogger("AspNetDebugDashboard");
+        if (lifetime is not null && addresses is not null && startLog is not null)
+        {
+            lifetime.ApplicationStarted.Register(() =>
+            {
+                foreach (var address in addresses.Addresses)
+                {
+                    startLog.LogInformation("Debug dashboard: {Url}", DashboardUrl(address, dumpConfig.BasePath));
+                }
+            });
+        }
+
         // Rewrite a custom BasePath onto the canonical "/_debug" prefix the controllers'
         // route attributes match on, so any configured BasePath actually works.
         app.Use(async (context, next) =>
@@ -113,5 +137,18 @@ public static class ApplicationBuilderExtensions
         }
 
         return app;
+    }
+
+    // Kestrel reports wildcard binds as http://[::]:5000 or http://+:80, which aren't
+    // something to click, so those show as localhost.
+    internal static string DashboardUrl(string address, string basePath)
+    {
+        var url = address.TrimEnd('/');
+        foreach (var wildcard in new[] { "[::]", "+", "*", "0.0.0.0" })
+        {
+            url = url.Replace("://" + wildcard + ":", "://localhost:").Replace("://" + wildcard + "/", "://localhost/");
+            if (url.EndsWith("://" + wildcard)) url = url[..^wildcard.Length] + "localhost";
+        }
+        return url + "/" + basePath.Trim('/');
     }
 }

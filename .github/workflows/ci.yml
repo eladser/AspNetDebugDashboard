@@ -16,6 +16,16 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # a throwaway SQL Server for the SqlClient capture tests; it has the whole UI build
+    # and restore to finish starting up before the tests reach it
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Ci-only-Passw0rd
+        ports:
+          - 1433:1433
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +58,8 @@ jobs:
 
       - name: Test
         run: dotnet test --no-build -c Release
+        env:
+          SQLSERVER_CONNECTION: Server=localhost,1433;User Id=sa;Password=Ci-only-Passw0rd;TrustServerCertificate=True;Encrypt=False
 
       - name: Pack
         run: |

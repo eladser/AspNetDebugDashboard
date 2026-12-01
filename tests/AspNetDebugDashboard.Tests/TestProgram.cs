@@ -2,7 +2,9 @@ using AspNetDebugDashboard;
 using AspNetDebugDashboard.Core.Services;
 using AspNetDebugDashboard.Interceptors;
 using AspNetDebugDashboard.Tests;
+using Dapper;
 using Microsoft.Data.Sqlite;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using AspNetDebugDashboard.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -178,6 +180,48 @@ app.MapGet("/test-timeline-parallel", async context =>
     var url = context.Request.Query["url"].ToString();
     using var client = new HttpClient();
     await Task.WhenAll(client.GetAsync(url), client.GetAsync(url));
+    await context.Response.WriteAsync("ok");
+});
+
+// Dapper on a provider that reports nothing itself, through WithDebugDashboard().
+app.MapGet("/test-dapper", async context =>
+{
+    using var raw = new SqliteConnection("DataSource=:memory:");
+    using var conn = raw.WithDebugDashboard();
+    await conn.OpenAsync();
+    await conn.ExecuteAsync("create table widget (id integer primary key, name text)");
+    await conn.ExecuteAsync("insert into widget (name) values (@name)", new { name = "a" });
+    var names = await conn.QueryAsync<string>("select name from widget where name = @name", new { name = "a" });
+    var count = conn.ExecuteScalar<long>("select count(*) from widget");
+    using (var tx = conn.BeginTransaction())
+    {
+        conn.Execute("insert into widget (name) values (@name)", new { name = "b" }, tx);
+        tx.Commit();
+    }
+    try { await conn.QueryAsync("select * from missing_table"); }
+    catch (SqliteException) { }
+    await context.Response.WriteAsync($"{names.Single()} {count} {conn.ExecuteScalar<long>("select count(*) from widget")}");
+});
+
+// Dapper and EF Core on a real SQL Server (CI only, see SqlServerFactAttribute).
+app.MapGet("/test-sqlserver", async context =>
+{
+    var cs = Environment.GetEnvironmentVariable("SQLSERVER_CONNECTION")!;
+    await using (var conn = new SqlConnection(cs))
+    {
+        await conn.QueryAsync<int>("select @id as id", new { id = 42 });
+        conn.Execute("select 1");
+    }
+
+    var opts = new DbContextOptionsBuilder<WidgetContext>()
+        .UseSqlServer(cs)
+        .AddInterceptors(context.RequestServices.GetRequiredService<DebugCommandInterceptor>())
+        .Options;
+    await using (var db = new WidgetContext(opts))
+    {
+        await db.Database.EnsureCreatedAsync();
+        await db.Widgets.Where(w => w.Name == "ef-probe").ToListAsync();
+    }
     await context.Response.WriteAsync("ok");
 });
 
