@@ -86,7 +86,7 @@ public class DebugCommandInterceptor : DbCommandInterceptor
     public override InterceptionResult<DbDataReader> ReaderExecuting(
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
     {
-        SqlCapture.Claim(command);
+        Begin(command);
         return base.ReaderExecuting(command, eventData, result);
     }
 
@@ -94,14 +94,14 @@ public class DebugCommandInterceptor : DbCommandInterceptor
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
         CancellationToken cancellationToken = default)
     {
-        SqlCapture.Claim(command);
+        Begin(command);
         return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
     }
 
     public override InterceptionResult<int> NonQueryExecuting(
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
     {
-        SqlCapture.Claim(command);
+        Begin(command);
         return base.NonQueryExecuting(command, eventData, result);
     }
 
@@ -109,14 +109,14 @@ public class DebugCommandInterceptor : DbCommandInterceptor
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
     {
-        SqlCapture.Claim(command);
+        Begin(command);
         return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
     }
 
     public override InterceptionResult<object> ScalarExecuting(
         DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
     {
-        SqlCapture.Claim(command);
+        Begin(command);
         return base.ScalarExecuting(command, eventData, result);
     }
 
@@ -124,12 +124,34 @@ public class DebugCommandInterceptor : DbCommandInterceptor
         DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
         CancellationToken cancellationToken = default)
     {
-        SqlCapture.Claim(command);
+        Begin(command);
         return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    // Counted as in flight for the Npgsql/MySqlConnector activity observer until Executed,
+    // Failed or Canceled
+    private static void Begin(DbCommand command)
+    {
+        SqlCapture.Claim(command);
+        SqlCapture.Enter(DebugContext.Current.Value);
+    }
+
+    public override void CommandCanceled(DbCommand command, CommandEndEventData eventData)
+    {
+        SqlCapture.Leave(DebugContext.Current.Value);
+        base.CommandCanceled(command, eventData);
+    }
+
+    public override Task CommandCanceledAsync(DbCommand command, CommandEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        SqlCapture.Leave(DebugContext.Current.Value);
+        return base.CommandCanceledAsync(command, eventData, cancellationToken);
     }
 
     private void Log(DbCommand command, TimeSpan duration, bool success, string? error, int? rowsAffected)
     {
+        SqlCapture.Leave(DebugContext.Current.Value);
+
         var config = _serviceProvider.GetService<IOptions<DebugConfiguration>>()?.Value;
         if (config is not { LogSqlQueries: true }) return;
 

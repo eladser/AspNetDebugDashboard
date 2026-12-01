@@ -57,7 +57,7 @@ dotnet add package AspNetDebugDashboard
 Or in the project file:
 
 ```xml
-<PackageReference Include="AspNetDebugDashboard" Version="2.6.0" />
+<PackageReference Include="AspNetDebugDashboard" Version="2.7.0" />
 ```
 
 Or from the Package Manager Console in Visual Studio:
@@ -109,7 +109,9 @@ Works with SQL Server, PostgreSQL, SQLite, MySQL, anything that goes through EF 
 
 On SQL Server there's nothing to set up. SqlClient reports every command it runs, so Dapper queries and plain `SqlCommand`s show up next to EF Core's, with their parameters, timings, and the request that ran them. EF Core's own queries are still recorded once, by the interceptor. Turn it off with `CaptureAdoNet = false`.
 
-Other providers (SQLite, PostgreSQL, MySQL) don't report their commands, so wrap the connection:
+Npgsql (PostgreSQL) and MySqlConnector work the same way with no setup. They report each command as a trace span, which the dashboard records with its text, duration, and error, attached to the request. Those spans carry no parameter values, and their duration includes reading the rows. Wrap the connection (below) when you want the parameters. Commands that run outside a request aren't captured on these two.
+
+SQLite and other providers don't report their commands, so wrap the connection:
 
 ```csharp
 using AspNetDebugDashboard;
@@ -217,7 +219,7 @@ builder.Services.AddDebugDashboard(options =>
     options.CaptureOutgoingHttpBodies = false;
     options.MaxOutgoingBodySize = 64 * 1024;
     options.CaptureUnattachedOutgoingHttp = false; // calls made outside a request
-    options.CaptureAdoNet = true;              // Dapper and raw ADO.NET on SqlClient
+    options.CaptureAdoNet = true;              // Dapper and raw ADO.NET on SqlClient, Npgsql, MySqlConnector
     options.DumpMaxDepth = 6;
     options.DumpMaxItems = 100;
     options.DumpMaxSize = 64 * 1024;

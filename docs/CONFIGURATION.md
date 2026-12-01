@@ -90,7 +90,7 @@ builder.Services.AddDebugDashboard();
 | `LogSqlQueries` | `bool` | `true` | Record SQL queries: EF Core through the interceptor, SqlClient on its own, other providers through `WithDebugDashboard()` |
 | `LogExceptions` | `bool` | `true` | Log unhandled exceptions |
 | `EnableDetailedSqlLogging` | `bool` | `true` | Include SQL parameter values in captured queries |
-| `CaptureAdoNet` | `bool` | `true` | Record Dapper and plain ADO.NET commands on SqlClient, from its diagnostic events. EF Core's queries aren't counted twice. Other providers need `connection.WithDebugDashboard()` |
+| `CaptureAdoNet` | `bool` | `true` | Record Dapper and plain ADO.NET commands on SqlClient (diagnostic events), Npgsql and MySqlConnector (trace spans, in-request only, no parameter values). EF Core's queries aren't counted twice. Other providers, or parameters on Npgsql and MySqlConnector, need `connection.WithDebugDashboard()` |
 | `EnableStackTraceCapture` | `bool` | `true` | Capture stack traces for exceptions |
 | `MaxStackTraceDepth` | `int` | `50` | Maximum stack trace depth |
 

@@ -5,6 +5,7 @@ using AspNetDebugDashboard.Tests;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Data.SqlClient;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using AspNetDebugDashboard.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -215,6 +216,31 @@ app.MapGet("/test-sqlserver", async context =>
 
     var opts = new DbContextOptionsBuilder<WidgetContext>()
         .UseSqlServer(cs)
+        .AddInterceptors(context.RequestServices.GetRequiredService<DebugCommandInterceptor>())
+        .Options;
+    await using (var db = new WidgetContext(opts))
+    {
+        await db.Database.EnsureCreatedAsync();
+        await db.Widgets.Where(w => w.Name == "ef-probe").ToListAsync();
+    }
+    await context.Response.WriteAsync("ok");
+});
+
+// Dapper (plain and wrapped) and EF Core on a real Postgres (CI only, see PostgresFactAttribute).
+app.MapGet("/test-postgres", async context =>
+{
+    var cs = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")!;
+    await using (var conn = new NpgsqlConnection(cs))
+    {
+        await conn.QueryAsync<int>("select @id as id", new { id = 42 });
+    }
+    using (var wrapped = new NpgsqlConnection(cs).WithDebugDashboard())
+    {
+        await wrapped.QueryAsync<int>("select @w as w", new { w = 7 });
+    }
+
+    var opts = new DbContextOptionsBuilder<WidgetContext>()
+        .UseNpgsql(cs)
         .AddInterceptors(context.RequestServices.GetRequiredService<DebugCommandInterceptor>())
         .Options;
     await using (var db = new WidgetContext(opts))

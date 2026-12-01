@@ -2,6 +2,14 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versions follow [SemVer](https://semver.org).
 
+## [2.7.0] - 2026-12-02
+
+No setup changes.
+
+### Added
+- Dapper and plain ADO.NET queries on Npgsql 8 and later and MySqlConnector are captured with no setup, under the same `CaptureAdoNet` option. Both report each command as a trace span; the dashboard listens for them and records the text, duration, error, and timeline offset on the request that ran them. The spans carry no parameter values, so use `WithDebugDashboard()` when you need those. The duration includes reading the rows, since the span ends when the reader is disposed. Only commands inside a request are captured. Listening doesn't change what your own OpenTelemetry export sees.
+- EF Core queries on Npgsql are still recorded once, by the interceptor. The interceptor and `WithDebugDashboard()` mark their commands as running for the request, and the span listener skips any span that starts meanwhile. A Dapper query running at the same moment as an EF query in the same request is skipped with it.
+
 ## [2.6.0] - 2026-12-02
 
 No setup changes. EF Core capture works as before.
