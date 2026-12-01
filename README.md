@@ -45,6 +45,7 @@ The dashboard is the hub of a set of local-first dev tools that follow the same 
 | [AspNetFlags](src/AspNetFlags/) | [![NuGet](https://img.shields.io/nuget/v/AspNetFlags.svg)](https://www.nuget.org/packages/AspNetFlags/) | `/_flags` | Feature flags with a toggle UI. Flags appear the first time your code checks them. |
 | [AspNetJobs](src/AspNetJobs/) | [![NuGet](https://img.shields.io/nuget/v/AspNetJobs.svg)](https://www.nuget.org/packages/AspNetJobs/) | `/_jobs` | Background jobs that run in-process, with a live inspector showing status, timing, and stack traces. |
 | [AspNetVitals](src/AspNetVitals/) | [![NuGet](https://img.shields.io/nuget/v/AspNetVitals.svg)](https://www.nuget.org/packages/AspNetVitals/) | `/_vitals` | Live memory, GC, threads, uptime, and your registered health checks on one page. |
+| [AspNetDebugDashboard.Aspire](src/AspNetDebugDashboard.Aspire/) | [![NuGet](https://img.shields.io/nuget/v/AspNetDebugDashboard.Aspire.svg)](https://www.nuget.org/packages/AspNetDebugDashboard.Aspire/) | AppHost | Adds a "Debug dashboard" link to your service in the Aspire dashboard. .NET 10 and Aspire 17. |
 
 There's also [AspNetDebugDashboard.Mcp](https://www.nuget.org/packages/AspNetDebugDashboard.Mcp/) to expose all of it to an AI agent over MCP. Install only what you want; nothing else is pulled in.
 
@@ -90,6 +91,20 @@ app.Run();
 ```
 
 Run your app and open **`/_debug`**.
+
+### Aspire
+
+Running under an Aspire AppHost already works: the dashboard's address is logged at startup, and Aspire's console log view turns it into a link. To get a "Debug dashboard" link next to the service in the resource table instead, add the package to the AppHost project:
+
+```bash
+dotnet add package AspNetDebugDashboard.Aspire
+```
+
+```csharp
+builder.AddProject<Projects.Api>("api").WithDebugDashboard();   // or .WithDebugDashboard("/dev/debug")
+```
+
+The link uses the https endpoint if the service has one, otherwise http. Needs Aspire 17 (.NET 10).
 
 ### Capture EF Core queries
 

@@ -70,7 +70,7 @@ jobs:
               -p:FileVersion=${{ steps.version.outputs.version }}
           done
           # suite packages are versioned independently; pack at their own <Version>
-          for proj in src/AspNetDebugDashboard.Suite src/AspNetMailbox src/AspNetFlags src/AspNetJobs src/AspNetVitals; do
+          for proj in src/AspNetDebugDashboard.Suite src/AspNetMailbox src/AspNetFlags src/AspNetJobs src/AspNetVitals src/AspNetDebugDashboard.Aspire; do
             dotnet pack "$proj" -c Release --no-build -o artifacts
           done
 
