@@ -45,6 +45,7 @@ The dashboard is the hub of a set of local-first dev tools that follow the same 
 | [AspNetFlags](src/AspNetFlags/) | [![NuGet](https://img.shields.io/nuget/v/AspNetFlags.svg)](https://www.nuget.org/packages/AspNetFlags/) | `/_flags` | Feature flags with a toggle UI. Flags appear the first time your code checks them. |
 | [AspNetJobs](src/AspNetJobs/) | [![NuGet](https://img.shields.io/nuget/v/AspNetJobs.svg)](https://www.nuget.org/packages/AspNetJobs/) | `/_jobs` | Background jobs that run in-process, with a live inspector showing status, timing, and stack traces. |
 | [AspNetVitals](src/AspNetVitals/) | [![NuGet](https://img.shields.io/nuget/v/AspNetVitals.svg)](https://www.nuget.org/packages/AspNetVitals/) | `/_vitals` | Live memory, GC, threads, uptime, and your registered health checks on one page. |
+| [AspNetDebugDashboard.Aspire](src/AspNetDebugDashboard.Aspire/) | [![NuGet](https://img.shields.io/nuget/v/AspNetDebugDashboard.Aspire.svg)](https://www.nuget.org/packages/AspNetDebugDashboard.Aspire/) | AppHost | Adds a "Debug dashboard" link to your service in the Aspire dashboard. .NET 10 and Aspire 17. |
 
 There's also [AspNetDebugDashboard.Mcp](https://www.nuget.org/packages/AspNetDebugDashboard.Mcp/) to expose all of it to an AI agent over MCP. Install only what you want; nothing else is pulled in.
 
@@ -57,7 +58,7 @@ dotnet add package AspNetDebugDashboard
 Or in the project file:
 
 ```xml
-<PackageReference Include="AspNetDebugDashboard" Version="2.6.0" />
+<PackageReference Include="AspNetDebugDashboard" Version="2.7.0" />
 ```
 
 Or from the Package Manager Console in Visual Studio:
@@ -91,6 +92,20 @@ app.Run();
 
 Run your app and open **`/_debug`**.
 
+### Aspire
+
+Running under an Aspire AppHost already works: the dashboard's address is logged at startup, and Aspire's console log view turns it into a link. To get a "Debug dashboard" link next to the service in the resource table instead, add the package to the AppHost project:
+
+```bash
+dotnet add package AspNetDebugDashboard.Aspire
+```
+
+```csharp
+builder.AddProject<Projects.Api>("api").WithDebugDashboard();   // or .WithDebugDashboard("/dev/debug")
+```
+
+The link uses the https endpoint if the service has one, otherwise http. Needs Aspire 17 (.NET 10).
+
 ### Capture EF Core queries
 
 Attach the interceptor when registering your context:
@@ -109,7 +124,9 @@ Works with SQL Server, PostgreSQL, SQLite, MySQL, anything that goes through EF 
 
 On SQL Server there's nothing to set up. SqlClient reports every command it runs, so Dapper queries and plain `SqlCommand`s show up next to EF Core's, with their parameters, timings, and the request that ran them. EF Core's own queries are still recorded once, by the interceptor. Turn it off with `CaptureAdoNet = false`.
 
-Other providers (SQLite, PostgreSQL, MySQL) don't report their commands, so wrap the connection:
+Npgsql (PostgreSQL) and MySqlConnector work the same way with no setup. They report each command as a trace span, which the dashboard records with its text, duration, and error, attached to the request. Those spans carry no parameter values, and their duration includes reading the rows. Wrap the connection (below) when you want the parameters. Commands that run outside a request aren't captured on these two.
+
+SQLite and other providers don't report their commands, so wrap the connection:
 
 ```csharp
 using AspNetDebugDashboard;
@@ -217,7 +234,7 @@ builder.Services.AddDebugDashboard(options =>
     options.CaptureOutgoingHttpBodies = false;
     options.MaxOutgoingBodySize = 64 * 1024;
     options.CaptureUnattachedOutgoingHttp = false; // calls made outside a request
-    options.CaptureAdoNet = true;              // Dapper and raw ADO.NET on SqlClient
+    options.CaptureAdoNet = true;              // Dapper and raw ADO.NET on SqlClient, Npgsql, MySqlConnector
     options.DumpMaxDepth = 6;
     options.DumpMaxItems = 100;
     options.DumpMaxSize = 64 * 1024;

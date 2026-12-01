@@ -96,6 +96,7 @@ public static class ServiceCollectionExtensions
         if (config.IsEnabled && config.LogSqlQueries && config.CaptureAdoNet)
         {
             services.AddHostedService<SqlClientObserver>();
+            services.AddHostedService<DbActivityObserver>();
         }
 
         // Register health checks

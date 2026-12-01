@@ -247,8 +247,11 @@ internal sealed class DebugDbCommand : DbCommand
         try
         {
             var scope = DebugContext.Current.Value;
-            return new Run(sink, Stopwatch.GetTimestamp(), scope?.RequestId, sink.Context.OffsetMs(scope),
-                _inner.CommandText, SqlCapture.Parameters(_inner), _inner.Connection?.Database);
+            var run = new Run(sink, Stopwatch.GetTimestamp(), scope?.RequestId, sink.Context.OffsetMs(scope),
+                _inner.CommandText, SqlCapture.Parameters(_inner), _inner.Connection?.Database, scope);
+            // recorded here, so the Npgsql/MySqlConnector activity observer leaves it alone
+            SqlCapture.Enter(scope);
+            return run;
         }
         catch
         {
@@ -260,6 +263,7 @@ internal sealed class DebugDbCommand : DbCommand
     private static void Done(Run? run, Exception? error, int? rows)
     {
         if (run is null) return;
+        SqlCapture.Leave(run.Scope);
         try
         {
             // RecordsAffected is -1 for a plain SELECT
@@ -275,5 +279,5 @@ internal sealed class DebugDbCommand : DbCommand
     }
 
     private sealed record Run(SqlCapture.Sink Sink, long Started, string? RequestId, double? Offset,
-        string Text, Dictionary<string, object> Parameters, string? Database);
+        string Text, Dictionary<string, object> Parameters, string? Database, RequestScope? Scope);
 }

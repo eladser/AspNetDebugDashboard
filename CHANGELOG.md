@@ -2,6 +2,15 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versions follow [SemVer](https://semver.org).
 
+## [2.7.0] - 2026-12-02
+
+No setup changes.
+
+### Added
+- Dapper and plain ADO.NET queries on Npgsql 8 and later and MySqlConnector are captured with no setup, under the same `CaptureAdoNet` option. Both report each command as a trace span; the dashboard listens for them and records the text, duration, error, and timeline offset on the request that ran them. The spans carry no parameter values, so use `WithDebugDashboard()` when you need those. The duration includes reading the rows, since the span ends when the reader is disposed. Only commands inside a request are captured. Listening doesn't change what your own OpenTelemetry export sees.
+- EF Core queries on Npgsql are still recorded once, by the interceptor. The interceptor and `WithDebugDashboard()` mark their commands as running for the request, and the span listener skips any span that starts meanwhile. A Dapper query running at the same moment as an EF query in the same request is skipped with it.
+- New package `AspNetDebugDashboard.Aspire` 1.0.0 (.NET 10, Aspire.Hosting 17). `WithDebugDashboard()` on an AppHost resource adds a "Debug dashboard" link in the Aspire dashboard's resource table and details, pointing at `/_debug` on the https endpoint, or http if there is none. `WithDebugDashboard("/dev/debug")` for a custom path. Nothing changes in the dashboard package itself.
+
 ## [2.6.0] - 2026-12-02
 
 No setup changes. EF Core capture works as before.
