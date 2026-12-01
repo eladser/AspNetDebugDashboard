@@ -42,6 +42,7 @@ builder.Services.AddDebugDashboard(config =>
     "CaptureOutgoingHttpBodies": false,
     "MaxOutgoingBodySize": 65536,
     "CaptureUnattachedOutgoingHttp": false,
+    "CaptureAdoNet": true,
     "DumpMaxDepth": 6,
     "DumpMaxItems": 100,
     "DumpMaxSize": 65536,
@@ -86,9 +87,10 @@ builder.Services.AddDebugDashboard();
 |--------|------|---------|-------------|
 | `LogRequestBodies` | `bool` | `true` | Capture HTTP request bodies |
 | `LogResponseBodies` | `bool` | `false` | Capture HTTP response bodies |
-| `LogSqlQueries` | `bool` | `true` | Log Entity Framework queries |
+| `LogSqlQueries` | `bool` | `true` | Record SQL queries: EF Core through the interceptor, SqlClient on its own, other providers through `WithDebugDashboard()` |
 | `LogExceptions` | `bool` | `true` | Log unhandled exceptions |
 | `EnableDetailedSqlLogging` | `bool` | `true` | Include SQL parameter values in captured queries |
+| `CaptureAdoNet` | `bool` | `true` | Record Dapper and plain ADO.NET commands on SqlClient, from its diagnostic events. EF Core's queries aren't counted twice. Other providers need `connection.WithDebugDashboard()` |
 | `EnableStackTraceCapture` | `bool` | `true` | Capture stack traces for exceptions |
 | `MaxStackTraceDepth` | `int` | `50` | Maximum stack trace depth |
 

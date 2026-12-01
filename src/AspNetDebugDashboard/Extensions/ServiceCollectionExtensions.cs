@@ -59,6 +59,7 @@ public static class ServiceCollectionExtensions
             options.CaptureOutgoingHttpBodies = config.CaptureOutgoingHttpBodies;
             options.MaxOutgoingBodySize = config.MaxOutgoingBodySize;
             options.CaptureUnattachedOutgoingHttp = config.CaptureUnattachedOutgoingHttp;
+            options.CaptureAdoNet = config.CaptureAdoNet;
             options.DumpMaxDepth = config.DumpMaxDepth;
             options.DumpMaxItems = config.DumpMaxItems;
             options.DumpMaxSize = config.DumpMaxSize;
@@ -90,6 +91,11 @@ public static class ServiceCollectionExtensions
         if (config.IsEnabled && config.CaptureOutgoingHttp)
         {
             services.AddHostedService<OutgoingHttpObserver>();
+        }
+
+        if (config.IsEnabled && config.LogSqlQueries && config.CaptureAdoNet)
+        {
+            services.AddHostedService<SqlClientObserver>();
         }
 
         // Register health checks

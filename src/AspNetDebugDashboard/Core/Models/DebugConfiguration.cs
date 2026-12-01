@@ -60,6 +60,10 @@ public class DebugConfiguration
     public int MaxOutgoingBodySize { get; set; } = 64 * 1024; // 64KB
     public bool CaptureUnattachedOutgoingHttp { get; set; } = false;
 
+    // Dapper and plain ADO.NET commands on SqlClient, from its DiagnosticListener. EF Core's
+    // commands are recorded by the interceptor and not counted twice.
+    public bool CaptureAdoNet { get; set; } = true;
+
     // DebugDump snapshot limits.
     public int DumpMaxDepth { get; set; } = 6;
     public int DumpMaxItems { get; set; } = 100;

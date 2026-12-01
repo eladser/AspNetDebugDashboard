@@ -1,4 +1,6 @@
 using AspNetDebugDashboard;
+using Dapper;
+using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SampleApp.Data;
@@ -63,6 +65,33 @@ public class OrdersController : ControllerBase
             shipping = _rates,
             orders = orders.Select(o => new { o.Id, o.Status, items = o.OrderItems.Count, total = o.OrderItems.Sum(i => i.Quantity * i.UnitPrice) })
         });
+    }
+
+    // The same report through Dapper. SQLite doesn't report its commands, so the
+    // connection is wrapped; a SqlConnection would be picked up without it.
+    [HttpGet("report-dapper")]
+    public async Task<IActionResult> ReportDapper(bool batched = false)
+    {
+        await using var conn = new SqliteConnection("Data Source=sample.db").WithDebugDashboard();
+        var orders = (await conn.QueryAsync<(long Id, string Status)>(
+            "select Id, Status from Orders order by Id desc limit 20")).ToList();
+
+        var items = new Dictionary<long, int>();
+        if (batched)
+        {
+            var ids = orders.Select(o => o.Id).ToArray();
+            foreach (var row in await conn.QueryAsync<(long OrderId, long Count)>(
+                "select OrderId, count(*) from OrderItems where OrderId in @ids group by OrderId", new { ids }))
+                items[row.OrderId] = (int)row.Count;
+        }
+        else
+        {
+            foreach (var o in orders)
+                items[o.Id] = await conn.ExecuteScalarAsync<int>(
+                    "select count(*) from OrderItems where OrderId = @id", new { id = o.Id });
+        }
+
+        return Ok(orders.Select(o => new { o.Id, o.Status, items = items.GetValueOrDefault(o.Id) }));
     }
 
     // Stands in for a slow upstream service. /internal/ is in ExcludedPaths (Program.cs),

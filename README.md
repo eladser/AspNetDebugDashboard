@@ -57,7 +57,7 @@ dotnet add package AspNetDebugDashboard
 Or in the project file:
 
 ```xml
-<PackageReference Include="AspNetDebugDashboard" Version="2.5.0" />
+<PackageReference Include="AspNetDebugDashboard" Version="2.6.0" />
 ```
 
 Or from the Package Manager Console in Visual Studio:
@@ -104,6 +104,25 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) =>
 ```
 
 Works with SQL Server, PostgreSQL, SQLite, MySQL, anything that goes through EF Core's relational pipeline. (`UseInMemoryDatabase` produces no SQL, so there's nothing to capture there.)
+
+### Capture Dapper and raw ADO.NET
+
+On SQL Server there's nothing to set up. SqlClient reports every command it runs, so Dapper queries and plain `SqlCommand`s show up next to EF Core's, with their parameters, timings, and the request that ran them. EF Core's own queries are still recorded once, by the interceptor. Turn it off with `CaptureAdoNet = false`.
+
+Other providers (SQLite, PostgreSQL, MySQL) don't report their commands, so wrap the connection:
+
+```csharp
+using AspNetDebugDashboard;
+
+using var conn = new NpgsqlConnection(connectionString).WithDebugDashboard();
+var orders = await conn.QueryAsync<Order>("select * from orders where customer_id = @id", new { id });
+```
+
+`WithDebugDashboard()` returns the connection itself when the dashboard isn't active, so it costs nothing in Production. The wrapper is a plain `DbConnection`: code that casts it back to the provider's type (`NpgsqlConnection` for binary import, say) needs the original. Repeated queries get the same N+1 highlight as EF's:
+
+![Dapper N+1 on the timeline](https://raw.githubusercontent.com/eladser/AspNetDebugDashboard/main/docs/images/dapper-timeline.png)
+
+That's the sample's `GET /api/orders/report-dapper`, one query per order. `?batched=true` runs the fixed version.
 
 ### Write your own log entries
 
@@ -198,6 +217,7 @@ builder.Services.AddDebugDashboard(options =>
     options.CaptureOutgoingHttpBodies = false;
     options.MaxOutgoingBodySize = 64 * 1024;
     options.CaptureUnattachedOutgoingHttp = false; // calls made outside a request
+    options.CaptureAdoNet = true;              // Dapper and raw ADO.NET on SqlClient
     options.DumpMaxDepth = 6;
     options.DumpMaxItems = 100;
     options.DumpMaxSize = 64 * 1024;
