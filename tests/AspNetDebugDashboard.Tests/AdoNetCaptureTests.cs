@@ -181,6 +181,7 @@ public class SqlClientObserverTests : IAsyncLifetime
     [Fact]
     public void Ef_interceptor_claims_its_commands_before_they_run()
     {
+        SqlCapture.Active = true;
         var claimed = new List<bool>();
         using var conn = new SqliteConnection("DataSource=:memory:");
         conn.Open();
@@ -195,6 +196,45 @@ public class SqlClientObserverTests : IAsyncLifetime
         db.Widgets.Count().Should().Be(1);
 
         claimed.Should().NotBeEmpty().And.OnlyContain(c => c);
+    }
+
+    [Fact]
+    public void Nothing_is_claimed_until_capture_is_active()
+    {
+        // in production the interceptor's claim must not touch the shared table
+        SqlCapture.Active = false;
+        try
+        {
+            var cmd = Command();
+            SqlCapture.Claim(cmd);
+            SqlCapture.IsClaimed(cmd).Should().BeFalse();
+        }
+        finally { SqlCapture.Active = true; }
+    }
+
+    [Fact]
+    public async Task A_second_host_leaves_the_first_hosts_request_alone()
+    {
+        var otherStorage = new Mock<IDebugStorage>();
+        var env = new Mock<IWebHostEnvironment>();
+        env.SetupGet(e => e.EnvironmentName).Returns("Development");
+        var otherContext = new DebugContext();
+        var other = new SqlClientObserver(new ServiceCollection().AddSingleton(otherStorage.Object).BuildServiceProvider(),
+            otherContext, Options.Create(new DebugConfiguration()), env.Object);
+        await other.StartAsync(default);
+        try
+        {
+            var req = InRequest(); // on this test's context, not the other host's
+            var cmd = Command();
+            _listener.Write("Microsoft.Data.SqlClient.WriteCommandBefore", new { Command = cmd });
+            _listener.Write("Microsoft.Data.SqlClient.WriteCommandAfter", new { Command = cmd });
+
+            Queries(req).Should().ContainSingle();
+            await StoredAsync();
+            await Task.Delay(100);
+            otherStorage.Verify(s => s.StoreSqlQueryAsync(It.IsAny<SqlQueryEntry>()), Times.Never);
+        }
+        finally { await other.StopAsync(default); }
     }
 
     // runs after the dashboard's interceptor, so it sees what the SqlClient listener would
@@ -291,6 +331,32 @@ public class WithDebugDashboardTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_command_ef_already_claimed_is_not_recorded_again_by_the_wrapper()
+    {
+        // EF on a wrapped connection: the interceptor claims the wrapper's command first
+        var storage = new Mock<IDebugStorage>();
+        SqlCapture.Attach(storage.Object, new DebugContext(), new DebugConfiguration(), null);
+        using var conn = new SqliteConnection("DataSource=:memory:").WithDebugDashboard();
+        conn.Open();
+
+        using (var mine = conn.CreateCommand())
+        {
+            mine.CommandText = "select 1";
+            mine.ExecuteScalar();
+        }
+        using (var efs = conn.CreateCommand())
+        {
+            efs.CommandText = "select 2";
+            SqlCapture.Claim(efs);
+            efs.ExecuteScalar();
+        }
+
+        await Task.Delay(200);
+        storage.Verify(s => s.StoreSqlQueryAsync(It.Is<SqlQueryEntry>(q => q.Query == "select 1")), Times.Once);
+        storage.Verify(s => s.StoreSqlQueryAsync(It.Is<SqlQueryEntry>(q => q.Query == "select 2")), Times.Never);
+    }
+
+    [Fact]
     public void Without_an_active_dashboard_the_connection_comes_back_as_is()
     {
         SqlCapture.Detach();
@@ -365,7 +431,7 @@ public class SqlServerCaptureTests : IAsyncLifetime
         var qs = req!.SqlQueries;
 
         var dapper = qs.Should().ContainSingle(q => q.Query == "select @id as id").Subject;
-        dapper.Parameters.Should().ContainKey("@id").WhoseValue.Should().Be(42);
+        dapper.Parameters.Should().ContainKey("id").WhoseValue.Should().Be(42); // Dapper names them without the @
         dapper.StartOffsetMs.Should().NotBeNull();
 
         qs.Should().ContainSingle(q => q.Query == "select 1");

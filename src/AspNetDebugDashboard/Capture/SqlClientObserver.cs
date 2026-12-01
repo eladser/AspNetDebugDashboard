@@ -31,8 +31,9 @@ public sealed class SqlClientObserver : IHostedService, IObserver<DiagnosticList
     private readonly ILogger<SqlClientObserver>? _logger;
 
     // keyed by the command: a SqlCommand runs one thing at a time, and an entry for a
-    // command whose After never fires goes away with the command
-    private static readonly ConditionalWeakTable<DbCommand, Pending> InFlight = new();
+    // command whose After never fires goes away with the command. Per instance, since two
+    // hosts in one process (tests, WebApplicationFactory) each get every event.
+    private readonly ConditionalWeakTable<DbCommand, Pending> _inFlight = new();
     private static readonly ConcurrentDictionary<(Type, string), PropertyInfo?> Props = new();
 
     private readonly object _gate = new();
@@ -55,6 +56,7 @@ public sealed class SqlClientObserver : IHostedService, IObserver<DiagnosticList
         if (!DebugDashboardAccess.IsActive(config, _env) || !config.LogSqlQueries || !config.CaptureAdoNet)
             return Task.CompletedTask;
 
+        SqlCapture.Active = true;
         _allListenersSubscription = DiagnosticListener.AllListeners.Subscribe(this);
         return Task.CompletedTask;
     }
@@ -112,8 +114,11 @@ public sealed class SqlClientObserver : IHostedService, IObserver<DiagnosticList
     {
         if (Get(payload, "Command") is not DbCommand command || SqlCapture.IsClaimed(command)) return;
 
+        // a request another host in the process is serving is that host's to record
         var scope = DebugContext.Current.Value;
-        InFlight.AddOrUpdate(command, new Pending(
+        if (scope is not null && _debugContext.GetActiveRequest(scope.RequestId) is null) return;
+
+        _inFlight.AddOrUpdate(command, new Pending(
             Stopwatch.GetTimestamp(), scope?.RequestId, _debugContext.OffsetMs(scope),
             command.CommandText, SqlCapture.Parameters(command), command.Connection?.Database));
     }
@@ -121,8 +126,8 @@ public sealed class SqlClientObserver : IHostedService, IObserver<DiagnosticList
     private void OnDone(object? payload, Exception? error)
     {
         if (Get(payload, "Command") is not DbCommand command) return;
-        if (!InFlight.TryGetValue(command, out var p)) return;
-        InFlight.Remove(command);
+        if (!_inFlight.TryGetValue(command, out var p)) return;
+        _inFlight.Remove(command);
 
         var duration = Stopwatch.GetElapsedTime(p.Start);
         var config = _config.Value;

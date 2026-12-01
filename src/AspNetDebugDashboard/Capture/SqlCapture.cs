@@ -15,7 +15,14 @@ internal static class SqlCapture
     private static readonly object Mark = new();
     private static Sink? _sink;
 
-    internal static void Claim(DbCommand command) => Claimed.AddOrUpdate(command, Mark);
+    // Claims only matter once something else could record the same command (the SqlClient
+    // listener, or a wrapped connection under EF), so until then EF's commands skip the table.
+    internal static volatile bool Active;
+
+    internal static void Claim(DbCommand command)
+    {
+        if (Active) Claimed.AddOrUpdate(command, Mark);
+    }
 
     internal static bool IsClaimed(DbCommand command) => Claimed.TryGetValue(command, out _);
 
@@ -23,10 +30,16 @@ internal static class SqlCapture
     // WithDebugDashboard() extension, which has no service provider to ask.
     internal static Sink? Current => _sink;
 
-    internal static void Attach(IDebugStorage storage, DebugContext context, DebugConfiguration config, ILogger? logger)
-        => _sink = new Sink(storage, context, config, logger);
+    internal static Sink Attach(IDebugStorage storage, DebugContext context, DebugConfiguration config, ILogger? logger)
+    {
+        Active = true;
+        return _sink = new Sink(storage, context, config, logger);
+    }
 
     internal static void Detach() => _sink = null;
+
+    // a host shutting down only takes its own sink with it
+    internal static void Detach(Sink sink) => Interlocked.CompareExchange(ref _sink, null, sink);
 
     internal sealed record Sink(IDebugStorage Storage, DebugContext Context, DebugConfiguration Config, ILogger? Logger);
 

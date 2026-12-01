@@ -80,11 +80,12 @@ public static class ApplicationBuilderExtensions
 
         // And for WithDebugDashboard(): until now it hands connections back unwrapped.
         var loggers = app.ApplicationServices.GetService<ILoggerFactory>();
-        SqlCapture.Attach(storage, debugContext, dumpConfig, loggers?.CreateLogger("AspNetDebugDashboard.Sql"));
+        var sqlSink = SqlCapture.Attach(storage, debugContext, dumpConfig, loggers?.CreateLogger("AspNetDebugDashboard.Sql"));
+        var lifetime = app.ApplicationServices.GetService<IHostApplicationLifetime>();
+        lifetime?.ApplicationStopping.Register(() => SqlCapture.Detach(sqlSink));
 
         // Say where the dashboard is once the server knows its addresses. Aspire's console
         // log view turns this into a link.
-        var lifetime = app.ApplicationServices.GetService<IHostApplicationLifetime>();
         var addresses = app.ServerFeatures.Get<IServerAddressesFeature>();
         var startLog = loggers?.CreateLogger("AspNetDebugDashboard");
         if (lifetime is not null && addresses is not null && startLog is not null)

@@ -44,6 +44,15 @@ internal sealed class DebugDbConnection : DbConnection
 
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => Inner.BeginTransaction(isolationLevel);
 
+    protected override ValueTask<DbTransaction> BeginDbTransactionAsync(IsolationLevel isolationLevel, CancellationToken cancellationToken)
+        => Inner.BeginTransactionAsync(isolationLevel, cancellationToken);
+
+    public override Task CloseAsync() => Inner.CloseAsync();
+    public override Task ChangeDatabaseAsync(string databaseName, CancellationToken cancellationToken = default)
+        => Inner.ChangeDatabaseAsync(databaseName, cancellationToken);
+
+    protected override DbProviderFactory? DbProviderFactory => DbProviderFactories.GetFactory(Inner);
+
     protected override DbCommand CreateDbCommand() => new DebugDbCommand(Inner.CreateCommand(), this);
 
     protected override void Dispose(bool disposing)
@@ -52,7 +61,11 @@ internal sealed class DebugDbConnection : DbConnection
         base.Dispose(disposing);
     }
 
-    public override ValueTask DisposeAsync() => Inner.DisposeAsync();
+    public override async ValueTask DisposeAsync()
+    {
+        await Inner.DisposeAsync().ConfigureAwait(false);
+        Dispose(); // the inner one is already gone; this runs the base cleanup
+    }
 }
 
 internal sealed class DebugDbCommand : DbCommand
@@ -228,11 +241,20 @@ internal sealed class DebugDbCommand : DbCommand
     private Run? Start()
     {
         var sink = SqlCapture.Current;
-        if (sink is null || !sink.Config.LogSqlQueries) return null;
+        // EF over a wrapped connection: the interceptor claimed this command and records it
+        if (sink is null || !sink.Config.LogSqlQueries || SqlCapture.IsClaimed(this)) return null;
 
-        var scope = DebugContext.Current.Value;
-        return new Run(sink, Stopwatch.GetTimestamp(), scope?.RequestId, sink.Context.OffsetMs(scope),
-            _inner.CommandText, SqlCapture.Parameters(_inner), _inner.Connection?.Database);
+        try
+        {
+            var scope = DebugContext.Current.Value;
+            return new Run(sink, Stopwatch.GetTimestamp(), scope?.RequestId, sink.Context.OffsetMs(scope),
+                _inner.CommandText, SqlCapture.Parameters(_inner), _inner.Connection?.Database);
+        }
+        catch
+        {
+            // a provider that throws reading its own parameters shouldn't fail the command
+            return null;
+        }
     }
 
     private static void Done(Run? run, Exception? error, int? rows)
