@@ -2,6 +2,11 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versions follow [SemVer](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- `AspNetDebugDashboard.Aspire` 1.0.1: the NuGet package is tagged `hosting` and `integration`, so the aspire.dev integrations gallery lists it as a hosting integration. No code changes.
+
 ## [2.7.0] - 2026-12-02
 
 No setup changes.
