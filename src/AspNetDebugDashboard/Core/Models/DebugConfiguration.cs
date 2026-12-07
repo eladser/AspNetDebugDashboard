@@ -64,6 +64,11 @@ public class DebugConfiguration
     // commands are recorded by the interceptor and not counted twice.
     public bool CaptureAdoNet { get; set; } = true;
 
+    // IMemoryCache, IDistributedCache, HybridCache (after AddDebugDashboardCache()) and
+    // FusionCache operations inside a request.
+    public bool CaptureCache { get; set; } = true;
+    public int MaxCacheEntriesPerRequest { get; set; } = 500;
+
     // DebugDump snapshot limits.
     public int DumpMaxDepth { get; set; } = 6;
     public int DumpMaxItems { get; set; } = 100;

@@ -21,7 +21,8 @@ public class DebugContext
     private readonly ConcurrentDictionary<string, List<LogEntry>> _requestLogs = new();
     private readonly ConcurrentDictionary<string, List<OutgoingHttpEntry>> _requestOutgoingHttp = new();
     private readonly ConcurrentDictionary<string, List<DumpEntry>> _requestDumps = new();
-    
+    private readonly ConcurrentDictionary<string, List<CacheEntry>> _requestCache = new();
+
     public void StartRequest(string requestId, RequestEntry request)
     {
         _activeRequests.TryAdd(requestId, request);
@@ -29,6 +30,7 @@ public class DebugContext
         _requestLogs.TryAdd(requestId, new List<LogEntry>());
         _requestOutgoingHttp.TryAdd(requestId, new List<OutgoingHttpEntry>());
         _requestDumps.TryAdd(requestId, new List<DumpEntry>());
+        _requestCache.TryAdd(requestId, new List<CacheEntry>());
     }
     
     // Ms since the request started; null when there's no live request to measure from.
@@ -73,6 +75,17 @@ public class DebugContext
         }
     }
     
+    public void AddCache(string requestId, CacheEntry entry, int maxPerRequest = int.MaxValue)
+    {
+        if (_requestCache.TryGetValue(requestId, out var entries))
+        {
+            lock (entries)
+            {
+                if (entries.Count < maxPerRequest) entries.Add(entry);
+            }
+        }
+    }
+
     public void AddDump(string requestId, DumpEntry dump, int maxPerRequest)
     {
         if (_requestDumps.TryGetValue(requestId, out var dumps))
@@ -103,6 +116,11 @@ public class DebugContext
                 lock (outgoingHttp) request.OutgoingHttp = outgoingHttp.ToList();
             }
             
+            if (_requestCache.TryRemove(requestId, out var cache))
+            {
+                lock (cache) request.CacheOperations = cache.OrderBy(c => c.StartOffsetMs).ToList();
+            }
+
             if (_requestDumps.TryRemove(requestId, out var dumps))
             {
                 request.Dumps = dumps;

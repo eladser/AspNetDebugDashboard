@@ -2,10 +2,15 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versions follow [SemVer](https://semver.org).
 
-## [Unreleased]
+## [2.8.0] - 2026-12-08
+
+One new call for cache capture: `AddDebugDashboardCache()`, after your own cache registrations. FusionCache and grouped SQL need nothing.
 
 ### Added
 - Grouped view in a request's SQL tab. Queries that differ only in their values share one row, with how many times they ran and their total time. Expand a row to see each run's parameter values and time. The tab remembers which view you picked while you move between requests.
+- Cache operations are captured on each request: `IMemoryCache`, `IDistributedCache` (Redis, SQL Server, in-memory) and `HybridCache` calls with key, hit or miss, duration and errors, as `cacheOperations` on the request. They show in a new Cache tab in request detail, on their own timeline lane, and as a hit/miss count in the summary. Add `services.AddDebugDashboardCache()` after your own cache registrations (`AddStackExchangeRedisCache`, `AddHybridCache`). It wraps what's registered at that point, keeps lifetimes, leaves keyed services alone, and logs one warning at startup if a cache registered later was missed. With the dashboard off nothing is wrapped. `HybridCache`'s own L1 and L2 calls aren't listed twice, and wrapping doesn't turn its L2 on. SQL, logs and HTTP calls inside a `HybridCache` factory stay on the request, even when a cancellation token makes `HybridCache` run the factory on the thread pool. On .NET 8 `HybridCache` isn't captured.
+- FusionCache operations are captured with no setup, from the activities it emits, with the cache name as the provider. Its internal `__fc:` keys are dropped.
+- New options `CaptureCache` (default `true`) and `MaxCacheEntriesPerRequest` (default `500`). Non-string `IMemoryCache` keys and `IDistributedCache.Refresh` aren't recorded.
 
 ### Changed
 - The N+1 warning and the timeline's `×N` treat queries that differ only in their values as the same query. Literals and parameters are swapped for `?`, comments and extra whitespace are ignored, and an `IN` list of values counts as one value, so `IN (@p0, @p1)` and `IN (@p0, @p1, @p2)` match. Before, only queries with exactly the same text matched, which missed a loop over inline values or over `IN` lists of different lengths.

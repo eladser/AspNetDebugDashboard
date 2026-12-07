@@ -4,7 +4,8 @@ import { breakdown, buildRows, clampPct, fmtMs, labelSide, tickValues, totalOf, 
 import type { DetailRef } from './Detail';
 
 const LIMIT = 300;
-const kinds: Record<Exclude<Lane, 'exception'>, 'query' | 'http' | 'log' | 'dump'> = {
+// cache calls have no detail view of their own; the row's title carries everything
+const kinds: Record<Exclude<Lane, 'exception' | 'cache'>, 'query' | 'http' | 'log' | 'dump'> = {
   sql: 'query',
   http: 'http',
   log: 'log',
@@ -57,7 +58,7 @@ export function Timeline({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref:
           const after = left + width;
           const side = labelSide(left, width);
           const lane = r.lane;
-          const open = lane === 'exception' ? undefined : () => onOpen({ kind: kinds[lane], id: r.id });
+          const open = lane === 'exception' || lane === 'cache' ? undefined : () => onOpen({ kind: kinds[lane], id: r.id });
           return (
             <div
               key={r.id}

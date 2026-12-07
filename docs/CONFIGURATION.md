@@ -43,6 +43,8 @@ builder.Services.AddDebugDashboard(config =>
     "MaxOutgoingBodySize": 65536,
     "CaptureUnattachedOutgoingHttp": false,
     "CaptureAdoNet": true,
+    "CaptureCache": true,
+    "MaxCacheEntriesPerRequest": 500,
     "DumpMaxDepth": 6,
     "DumpMaxItems": 100,
     "DumpMaxSize": 65536,
@@ -147,6 +149,15 @@ Compaction rebuilds the file in place, so writes pause briefly while it runs. Fi
 | `CaptureUnattachedOutgoingHttp` | `bool` | `false` | Record calls made outside a request (background services, startup). Off by default, which also keeps an OTLP exporter's own traffic out of the list |
 
 `ExcludedHeaders` applies to outgoing headers. URL userinfo is always stripped, and query parameters whose names match `RedactedBodyFields` are stored as `***`, same as bodies.
+
+### Cache Settings
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `CaptureCache` | `bool` | `true` | Record `IMemoryCache`, `IDistributedCache`, `HybridCache` (after `AddDebugDashboardCache()`) and FusionCache operations made inside a request |
+| `MaxCacheEntriesPerRequest` | `int` | `500` | Operations kept per request. Later ones are dropped |
+
+Keys are truncated to 200 characters. Non-string `IMemoryCache` keys and `IDistributedCache.Refresh` are never recorded.
 
 ### Dump Settings
 
