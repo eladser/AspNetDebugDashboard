@@ -183,6 +183,27 @@ Calls your app makes through `HttpClient` are captured with no setup. That cover
 
 Bodies are off by default. Turn them on with `CaptureOutgoingHttpBodies = true` (capped at `MaxOutgoingBodySize`, 64 KB). Calls made outside a request, from a background service say, are skipped unless you set `CaptureUnattachedOutgoingHttp = true`.
 
+### Cache operations
+
+Add one line, after your own cache registrations:
+
+```csharp
+builder.Services.AddDebugDashboard();
+builder.Services.AddStackExchangeRedisCache(o => o.Configuration = "localhost:6379");
+builder.Services.AddHybridCache();
+builder.Services.AddDebugDashboardCache();   // last
+```
+
+Every `IMemoryCache`, `IDistributedCache` (Redis, SQL Server, in-memory) and `HybridCache` call made inside a request is recorded on that request with its key, hit or miss, and duration. Order matters: `AddStackExchangeRedisCache` adds its registration on top of what's there, so a call made before it wraps nothing. If the dashboard is active and a cache was missed, it logs one warning at startup.
+
+Gets, sets and removes are recorded, plus `GetOrCreateAsync` and tag removal on `HybridCache` (a get-or-create is a hit unless your factory ran). Keys are cut at 200 characters and each request keeps its first `MaxCacheEntriesPerRequest` (500) operations. Not recorded: non-string keys on `IMemoryCache` (that's EF Core's own model cache), `IDistributedCache.Refresh` (the session middleware calls it on every request), and anything outside a request. `HybridCache`'s own reads and writes against `IMemoryCache` and its L2 aren't listed again under memory or distributed.
+
+If you use `HybridCache` with no Redis, the `MemoryDistributedCache` that MVC registers is left unwrapped, since `HybridCache` would otherwise start using it as a second-level cache. Calls to it directly (the session store, say) aren't recorded in that setup.
+
+On .NET 8 the memory and distributed caches are captured, but `HybridCache` isn't: wrapping it needs a package the dashboard doesn't reference. Its own calls still stay out of the list.
+
+FusionCache needs no call. The dashboard listens to the activities it emits, so named caches show up with their name, and its internal `__fc:` keys are dropped. Turn all cache capture off with `CaptureCache = false`.
+
 ## The dashboard
 
 | | |
@@ -235,6 +256,8 @@ builder.Services.AddDebugDashboard(options =>
     options.MaxOutgoingBodySize = 64 * 1024;
     options.CaptureUnattachedOutgoingHttp = false; // calls made outside a request
     options.CaptureAdoNet = true;              // Dapper and raw ADO.NET on SqlClient, Npgsql, MySqlConnector
+    options.CaptureCache = true;               // memory, distributed, Hybrid and FusionCache operations
+    options.MaxCacheEntriesPerRequest = 500;
     options.DumpMaxDepth = 6;
     options.DumpMaxItems = 100;
     options.DumpMaxSize = 64 * 1024;

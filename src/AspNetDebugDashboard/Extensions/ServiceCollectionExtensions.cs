@@ -2,6 +2,7 @@ using AspNetDebugDashboard.Core.Models;
 using AspNetDebugDashboard.Core.Services;
 using AspNetDebugDashboard.Storage;
 using AspNetDebugDashboard.Capture;
+using AspNetDebugDashboard.Capture.Cache;
 using AspNetDebugDashboard.Interceptors;
 using AspNetDebugDashboard.Services;
 using AspNetDebugDashboard.Suite;
@@ -60,6 +61,8 @@ public static class ServiceCollectionExtensions
             options.MaxOutgoingBodySize = config.MaxOutgoingBodySize;
             options.CaptureUnattachedOutgoingHttp = config.CaptureUnattachedOutgoingHttp;
             options.CaptureAdoNet = config.CaptureAdoNet;
+            options.CaptureCache = config.CaptureCache;
+            options.MaxCacheEntriesPerRequest = config.MaxCacheEntriesPerRequest;
             options.DumpMaxDepth = config.DumpMaxDepth;
             options.DumpMaxItems = config.DumpMaxItems;
             options.DumpMaxSize = config.DumpMaxSize;
@@ -97,6 +100,12 @@ public static class ServiceCollectionExtensions
         {
             services.AddHostedService<SqlClientObserver>();
             services.AddHostedService<DbActivityObserver>();
+        }
+
+        services.TryAddSingleton(sp => new CacheRecorder(sp));
+        if (config.IsEnabled && config.CaptureCache)
+        {
+            services.AddHostedService<FusionCacheObserver>();
         }
 
         // Register health checks

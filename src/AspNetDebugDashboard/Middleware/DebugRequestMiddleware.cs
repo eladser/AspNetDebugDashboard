@@ -309,6 +309,7 @@ public class DebugRequestMiddleware
                 requestEntry.Logs = tracked.Logs;
                 requestEntry.Dumps = tracked.Dumps;
                 requestEntry.OutgoingHttp = tracked.OutgoingHttp;
+                requestEntry.CacheOperations = tracked.CacheOperations;
             }
 
             await _storage.StoreRequestAsync(requestEntry);

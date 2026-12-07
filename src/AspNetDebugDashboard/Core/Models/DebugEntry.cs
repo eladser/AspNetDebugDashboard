@@ -35,6 +35,7 @@ public class RequestEntry : DebugEntry
     public List<LogEntry> Logs { get; set; } = new();
     public List<OutgoingHttpEntry> OutgoingHttp { get; set; } = new();
     public List<DumpEntry> Dumps { get; set; } = new();
+    public List<CacheEntry> CacheOperations { get; set; } = new();
     public string? Exception { get; set; }
     public long RequestSize { get; set; }
     public long ResponseSize { get; set; }
@@ -109,6 +110,22 @@ public class OutgoingHttpEntry : DebugEntry
     public string? Error { get; set; }
     public string? ExceptionType { get; set; }
     public string? TraceId { get; set; }
+}
+
+public class CacheEntry : DebugEntry
+{
+    // memory | distributed | hybrid | fusion
+    public string Cache { get; set; } = string.Empty;
+    // redis | sqlserver | memory, or the FusionCache name
+    public string? Provider { get; set; }
+    // get | set | remove | get-or-create | remove-tag
+    public string Operation { get; set; } = string.Empty;
+    // the tag for remove-tag
+    public string Key { get; set; } = string.Empty;
+    // null for set, remove and remove-tag
+    public bool? Hit { get; set; }
+    public double? DurationMs { get; set; }
+    public string? Error { get; set; }
 }
 
 public class DumpEntry : DebugEntry

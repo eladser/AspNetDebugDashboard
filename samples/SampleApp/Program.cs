@@ -69,6 +69,11 @@ builder.Services.AddScoped<IOrderService, OrderService>();
 // Plain HttpClient so calls made from ExternalApiController show up under Outgoing/HTTP
 builder.Services.AddHttpClient();
 
+// Cache capture: after the app's own cache registrations
+builder.Services.AddMemoryCache();
+builder.Services.AddHybridCache();
+builder.Services.AddDebugDashboardCache();
+
 var app = builder.Build();
 
 // IMPORTANT: Force enable Debug Dashboard regardless of environment
