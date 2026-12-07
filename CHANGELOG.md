@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ### Added
 - Grouped view in a request's SQL tab. Queries that differ only in their values share one row, with how many times they ran and their total time. Expand a row to see each run's parameter values and time. The tab remembers which view you picked while you move between requests.
 
+- Cache operations are captured on each request: `IMemoryCache`, `IDistributedCache` (Redis, SQL Server, in-memory) and `HybridCache` calls with key, hit or miss, duration and errors, as `cacheOperations` on the request. Add `services.AddDebugDashboardCache()` after your own cache registrations (`AddStackExchangeRedisCache`, `AddHybridCache`). It wraps what's registered at that point, keeps lifetimes, leaves keyed services alone, and logs one warning at startup if a cache registered later was missed. `HybridCache`'s own L1 and L2 calls aren't listed twice, and wrapping doesn't turn its L2 on. On .NET 8 `HybridCache` isn't captured.
+- FusionCache operations are captured with no setup, from the activities it emits, with the cache name as the provider. Its internal `__fc:` keys are dropped.
+- New options `CaptureCache` (default `true`) and `MaxCacheEntriesPerRequest` (default `500`). Non-string `IMemoryCache` keys and `IDistributedCache.Refresh` aren't recorded.
+
 ### Changed
 - The N+1 warning and the timeline's `×N` treat queries that differ only in their values as the same query. Literals and parameters are swapped for `?`, comments and extra whitespace are ignored, and an `IN` list of values counts as one value, so `IN (@p0, @p1)` and `IN (@p0, @p1, @p2)` match. Before, only queries with exactly the same text matched, which missed a loop over inline values or over `IN` lists of different lengths.
 - `AspNetDebugDashboard.Aspire` 1.0.1: the NuGet package is tagged `hosting` and `integration`, so the aspire.dev integrations gallery lists it as a hosting integration. No code changes.
