@@ -16,7 +16,7 @@ Everything is stored locally in a LiteDB file. The dashboard ships inside the pa
 
 ## Timeline
 
-Open a request and the first tab shows where its time went. Every SQL query, outgoing HTTP call, log, and dump sits on one time axis, ordered by when it started, under a line like `SQL 41 ms · HTTP 120 ms · app 18 ms of 160 ms`. A query that runs three or more times in the request is highlighted and counted (`×18`), so an N+1 is hard to miss. Queries that differ only in their values count as the same query, so `WHERE id = 1` and `WHERE id = 2` add up, and so do `IN` lists of any length. Slow queries are flagged, and an unhandled exception is marked at the end of the request. Hover a bar for the SQL text, URL, or message; click it to open the entry.
+Open a request and the first tab shows where its time went. Every SQL query, outgoing HTTP call, cache call, log, and dump sits on one time axis, ordered by when it started, under a line like `SQL 41 ms · HTTP 120 ms · app 18 ms of 160 ms`. A query that runs three or more times in the request is highlighted and counted (`×18`), so an N+1 is hard to miss. Queries that differ only in their values count as the same query, so `WHERE id = 1` and `WHERE id = 2` add up, and so do `IN` lists of any length. Slow queries are flagged, and an unhandled exception is marked at the end of the request. Hover a bar for the SQL text, URL, or message; click it to open the entry.
 
 ![Timeline](https://raw.githubusercontent.com/eladser/AspNetDebugDashboard/main/docs/images/timeline.png)
 
