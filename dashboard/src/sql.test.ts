@@ -40,6 +40,31 @@ describe('sqlShape', () => {
     expect(sqlShape('SELECT id::int, @@ROWCOUNT')).toBe('SELECT id::int, @@ROWCOUNT');
   });
 
+  it('folds a sign into the value but keeps subtraction', () => {
+    same('WHERE x = -1', 'WHERE x = 1');
+    same('WHERE id IN (-1, 2)', 'WHERE id IN (3)');
+    expect(sqlShape('SELECT a - 1, a-b FROM t')).toBe('SELECT a - ?, a-b FROM t');
+  });
+
+  it('tells Postgres subscripts from SQL Server names', () => {
+    same('SELECT tags[1] FROM t', 'SELECT tags[2] FROM t');
+    expect(sqlShape('SELECT [a]]b], [Order Details] FROM t')).toBe('SELECT [a]]b], [Order Details] FROM t');
+  });
+
+  it('spaces a collapsed IN list the same way either way', () => {
+    same('WHERE id IN(1,2)', 'WHERE id IN (3)');
+  });
+
+  it('replaces SQLite $name parameters', () => {
+    same('WHERE id = $id', 'WHERE id = @id');
+  });
+
+  it('stays linear on unterminated brackets and comments', () => {
+    const t = performance.now();
+    sqlShape('[ a '.repeat(20000) + '/* a '.repeat(20000));
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+
   it('treats prefixed, escaped and dollar-quoted strings as literals', () => {
     expect(sqlShape("SELECT N'é', E'it\\'s', $$a'b$$, $fn$x$fn$, 0x1F, 1.5e3")).toBe('SELECT ?, ?, ?, ?, ?, ?');
   });

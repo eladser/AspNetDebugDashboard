@@ -89,7 +89,7 @@ function SqlGroups({ groups, onOpen }: { groups: SqlGroup[]; onOpen: (ref: Detai
             >
               <span className={`sql-n${g.queries.length >= 3 ? ' warn' : ''}`}>{many ? `${open === g.shape ? '▾' : '▸'} ×${g.queries.length}` : '×1'}</span>
               <span className="grow" title={g.shape}>{g.shape}</span>
-              <span>{fmtMs(g.ms)}</span>
+              <span className={g.queries.some((q) => q.isSlowQuery) ? 'level warning' : undefined}>{fmtMs(g.ms)}</span>
             </div>
             {open === g.shape && g.queries.map((q) => {
               const vals = Object.entries(q.parameters ?? {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
@@ -203,7 +203,7 @@ function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: D
               : queries.map((q) => (
                   <div key={q.id} className="sub-row" onClick={() => onOpen({ kind: 'query', id: q.id })}>
                     <span className="grow">{q.query}</span>
-                    <span className={q.isSlowQuery ? 'level warning' : undefined}>{fmtDuration(q.executionTimeMs)}</span>
+                    <span className={q.isSlowQuery ? 'level warning' : undefined}>{fmtMs(q.durationMs ?? q.executionTimeMs)}</span>
                   </div>
                 ))}
           </>

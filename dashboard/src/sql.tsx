@@ -42,7 +42,10 @@ export function highlightSql(sql: string): React.ReactNode[] {
 // and an IN list of only values becomes one ?, so a query run in a loop lands on one
 // row however many ids each run passed. One pass, so a quote or paren inside a
 // string can't throw the IN collapse off.
-const SHAPE = /(--[^\r\n]*|\/\*[\s\S]*?\*\/)|([Ee]'(?:[^'\\]|''|\\[\s\S])*'|[NnBbXx]?'(?:[^']|'')*'|\$([A-Za-z_]\w*)?\$[\s\S]*?\$\3\$)|("(?:[^"]|"")*"|\[[^\]]*\]|`[^`]*`|@@\w+)|(@\w+|(?<![:\w]):[A-Za-z_]\w*|\$\d+|\?|\b0x[0-9A-Fa-f]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_][\w$#]*)|(\s+)|([\s\S])/g;
+// A [ followed by a digit, quote or minus is a Postgres subscript or array, not a
+// SQL Server name, and names stop at 128 characters so a stray [ can't rescan the
+// rest of a long query.
+const SHAPE = /(--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$))|([Ee]'(?:[^'\\]|''|\\[\s\S])*'|[NnBbXx]?'(?:[^']|'')*'|\$([A-Za-z_]\w*)?\$[\s\S]*?\$\3\$)|("(?:[^"]|"")*"|\[(?![\d'-])(?:[^\]\r\n]|\]\]){0,128}\]|`[^`]*`|@@\w+)|(@\w+|(?<![:\w]):[A-Za-z_]\w*|\$\w+|\?|\b0x[0-9A-Fa-f]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_][\w$#]*)|(\s+)|([\s\S])/g;
 
 export function sqlShape(sql: string): string {
   const toks: string[] = [];
@@ -52,7 +55,14 @@ export function sqlShape(sql: string): string {
   SHAPE.lastIndex = 0;
   while ((m = SHAPE.exec(sql)) !== null) {
     if (m[1] || m[7]) { sp = true; continue; }
-    toks.push(m[2] || m[5] ? '?' : m[0]);
+    const val = !!(m[2] || m[5]);
+    // a minus right after an operator or bracket is the value's sign, so -1 and 1 match
+    const n = toks.length;
+    if (val && toks[n - 1] === '-' && (n === 1 || '(,=<>+-*/'.includes(toks[n - 2]))) {
+      toks.pop();
+      sp = gap.pop()!;
+    }
+    toks.push(val ? '?' : m[0]);
     gap.push(sp && toks.length > 1);
     sp = false;
   }
@@ -63,7 +73,7 @@ export function sqlShape(sql: string): string {
     let j = i + 2;
     while (toks[j] === '?' && toks[j + 1] === ',') j += 2;
     if (toks[j] !== '?' || toks[j + 1] !== ')') continue;
-    out += (gap[i + 1] ? ' ' : '') + '(?)';
+    out += ' (?)';
     i = j + 1;
   }
   return out;
