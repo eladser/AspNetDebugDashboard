@@ -30,8 +30,9 @@ const CHROME = process.env.CHROME ?? (process.platform === 'win32'
 const PORT = 9333;
 const W = 1440, H = 900;          // screenshot size
 const GIF_W = 960, GIF_FPS = 18;  // gif is scaled down from the same frames
-const SPEED = 1.2;                 // playback speed-up, keeps the gif near 30s
+const SPEED = 1.45;                // playback speed-up, keeps the gif near 35s
 const REPORT = '/api/orders/report'; // the sample's N+1 endpoint, replayed with ?batched=true
+const CACHED = '/api/cachedemo/products/3'; // memory + HybridCache, evicted first so it's a miss
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmp = mkdtempSync(join(tmpdir(), 'debug-demo-'));
@@ -207,6 +208,8 @@ async function traffic() {
   await sleep(1100);
   await hit('/api/products/999');
   await sleep(1100);
+  await hit(CACHED);
+  await sleep(1100);
   await hit(REPORT);
 }
 
@@ -223,6 +226,9 @@ try {
   // from an empty store with a little history so the lists aren't bare.
   await hit(REPORT);
   await hit(`${REPORT}?batched=true`);
+  await hit('/api/orders/report-dapper');
+  await hit('/api/cachedemo/products/5'); // HybridCache's first call pays for its own setup
+  await hit(CACHED, { method: 'DELETE' });
   await hit('/_debug/api/clear', { method: 'DELETE' });
   for (const p of ['/api/products', '/api/products/1', REPORT, '/api/orders', '/api/products/4',
     '/api/orders/customer/1', '/api/products/slow-operation', '/api/products/search?q=key', REPORT,
@@ -260,6 +266,14 @@ try {
   await screenshot('timeline.png');
   await sleep(2500);
 
+  // Same request in the SQL tab, the per-order lookups folded into one row.
+  await clickOn('.dtab', 'SQL');
+  await sleep(900);
+  await clickOn('.chip', 'Grouped');
+  await sleep(1200);
+  await screenshot('request-detail.png');
+  await sleep(1800);
+
   // Replay it with the fix switched on.
   await clickOn('.detail-head .copy-btn', 'replay');
   await sleep(900);
@@ -279,25 +293,33 @@ try {
 
   // The replay on its own timeline, then back to the list where it's marked.
   await clickOn('.replay-result .link-btn', 'open replay');
+  await clickOn('.dtab', 'Timeline');
   await find('.tl-row');
   r = await rect('.tl-rows');
   await moveTo(r.left + (r.right - r.left) * 0.6, r.bottom + 60, 600);
   await sleep(2600);
   await esc();
+  await sleep(1500);
+
+  // A cache miss: the HybridCache call with the query its factory ran inside it.
+  await clickOn('tbody tr', CACHED);
+  await clickOn('.dtab', 'Timeline');
+  await find('.tl-row');
+  r = await rect('.tl-rows');
+  await moveTo(r.left + (r.right - r.left) * 0.6, r.bottom + 60, 600);
+  await sleep(1200);
+  await screenshot('cache-timeline.png');
+  await sleep(1800);
+  await clickOn('.dtab', 'Cache');
   await sleep(2200);
+  await esc();
+  await sleep(1800);
   await cdp('Page.stopScreencast');
   console.log(`${frames.length} frames over ${(frames.at(-1).t - frames[0].t).toFixed(1)}s`);
 
   // The rest are stills.
   await moveTo(W * 0.6, H * 0.8, 50);
   await screenshot('requests.png');
-
-  await clickOn('tbody tr', 'POST', { ms: 50 });
-  await clickOn('.dtab', 'SQL', { ms: 50 });
-  await sleep(800);
-  await screenshot('request-detail.png');
-  await esc();
-  await sleep(300);
 
   await clickOn('.nav-item', 'Queries', { ms: 50 });
   await sleep(700);
@@ -311,6 +333,18 @@ try {
   await sleep(1300);
   await screenshot('overview.png');
   await sleep(300);
+
+  // Dapper's own N+1, captured with no setup.
+  await hit('/api/orders/report-dapper');
+  await clickOn('.nav-item', 'Requests', { ms: 50 });
+  await sleep(1300);
+  await clickOn('tbody tr', 'report-dapper', { ms: 50 });
+  await clickOn('.dtab', 'Timeline', { ms: 50 });
+  await find('.tl-row');
+  r = await rect('.tl-rows');
+  await moveTo(r.left + (r.right - r.left) * 0.6, r.bottom + 60, 50);
+  await sleep(800);
+  await screenshot('dapper-timeline.png');
 
   // concat list: each frame shown until the next one arrived
   const lines = [];
