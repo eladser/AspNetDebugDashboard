@@ -87,11 +87,12 @@ public class CacheEndToEndTests : IAsyncLifetime
 
         var req = await Stored("/cached");
         var ops = req.GetProperty("cacheOperations").EnumerateArray().ToList();
+        var expected = new List<string> { "memory:get:greeting", "memory:set:greeting", "distributed:set:d1", "distributed:get:d1" };
+#if NET9_0_OR_GREATER
+        expected.Add("hybrid:get-or-create:h1");   // net8 doesn't capture HybridCache, and its L1 calls stay out of the list
+#endif
         ops.Select(o => o.GetProperty("cache").GetString() + ":" + o.GetProperty("operation").GetString() + ":" + o.GetProperty("key").GetString())
-            .Should().Equal(
-                "memory:get:greeting", "memory:set:greeting",
-                "distributed:set:d1", "distributed:get:d1",
-                "hybrid:get-or-create:h1");
+            .Should().Equal(expected);
         ops[0].GetProperty("hit").GetBoolean().Should().BeFalse();
         ops[3].GetProperty("hit").GetBoolean().Should().BeTrue();
         ops[1].GetProperty("hit").ValueKind.Should().Be(JsonValueKind.Null);
