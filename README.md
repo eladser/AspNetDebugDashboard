@@ -16,7 +16,7 @@ Everything is stored locally in a LiteDB file. The dashboard ships inside the pa
 
 ## Timeline
 
-Open a request and the first tab shows where its time went. Every SQL query, outgoing HTTP call, log, and dump sits on one time axis, ordered by when it started, under a line like `SQL 41 ms · HTTP 120 ms · app 18 ms of 160 ms`. A query that runs three or more times in the request is highlighted and counted (`×18`), so an N+1 is hard to miss. Slow queries are flagged, and an unhandled exception is marked at the end of the request. Hover a bar for the SQL text, URL, or message; click it to open the entry.
+Open a request and the first tab shows where its time went. Every SQL query, outgoing HTTP call, log, and dump sits on one time axis, ordered by when it started, under a line like `SQL 41 ms · HTTP 120 ms · app 18 ms of 160 ms`. A query that runs three or more times in the request is highlighted and counted (`×18`), so an N+1 is hard to miss. Queries that differ only in their values count as the same query, so `WHERE id = 1` and `WHERE id = 2` add up, and so do `IN` lists of any length. Slow queries are flagged, and an unhandled exception is marked at the end of the request. Hover a bar for the SQL text, URL, or message; click it to open the entry.
 
 ![Timeline](https://raw.githubusercontent.com/eladser/AspNetDebugDashboard/main/docs/images/timeline.png)
 
@@ -191,7 +191,7 @@ Bodies are off by default. Turn them on with `CaptureOutgoingHttpBodies = true` 
 | **Performance** | req/min, avg, median, P95/P99, error rate, slowest endpoints (last hour) |
 | **Requests** | sortable table with duration bars; detail has Timeline / Summary / Headers / Request / Response / SQL / HTTP / Logs / Dumps tabs, a **copy-as-cURL** button, and **Replay** to resend the request (edited or not) and compare the two |
 | **Timeline** | first tab in request detail: SQL, outgoing HTTP, logs, and dumps on one time axis, with SQL / HTTP / app time and repeated queries marked |
-| **Queries** | full SQL with syntax highlighting, parameters, timing; slow queries flagged; an **N+1 warning** appears when one request runs the same query 3+ times |
+| **Queries** | full SQL with syntax highlighting, parameters, timing; slow queries flagged; an **N+1 warning** appears when one request runs the same query 3+ times; the request's SQL tab can group queries that differ only in their values into one row with a count and total time |
 | **Outgoing** | HTTP calls your app made: method, URL, status, timing, request and response headers, bodies if enabled; failed-only and host filters |
 | **Logs** | level, category, structured properties, stack traces |
 | **Exceptions** | type, message, full stack trace, inner exceptions, the route that threw |

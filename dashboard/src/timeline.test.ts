@@ -86,10 +86,16 @@ describe('nPlusOneGroups', () => {
       sql('SELECT c', 20, 1),
       sql('SELECT c', 21, 1),
     ];
-    expect(nPlusOneGroups(qs).map((x) => [x.query, x.count])).toEqual([['SELECT b', 5], ['SELECT a', 3]]);
+    expect(nPlusOneGroups(qs).map((x) => [x.shape, x.queries.length])).toEqual([['SELECT b', 5], ['SELECT a', 3]]);
   });
   it('is empty below 3', () => {
     expect(nPlusOneGroups([sql('x', 0, 1), sql('x', 1, 1)])).toEqual([]);
+  });
+  it('counts a loop over different ids as one query', () => {
+    const qs = [1, 2, 3].map((id) => sql(`SELECT * FROM orders WHERE user_id = ${id}`, id, 1));
+    const r = buildRows(req({ sqlQueries: qs }));
+    expect(nPlusOneGroups(qs).map((x) => x.queries.length)).toEqual([3]);
+    expect(r.map((x) => [x.nPlusOne, x.warn])).toEqual([[3, true], [undefined, true], [undefined, true]]);
   });
 });
 

@@ -1,6 +1,8 @@
 // Minimal SQL tokenizer for display highlighting. Not a parser, just enough
 // to make keywords, strings, numbers, and parameters scannable.
 
+import type { SqlQueryEntry } from './types';
+
 const KEYWORDS = new Set([
   'select', 'from', 'where', 'insert', 'into', 'values', 'update', 'set',
   'delete', 'join', 'inner', 'left', 'right', 'outer', 'cross', 'on', 'as',
@@ -34,4 +36,53 @@ export function highlightSql(sql: string): React.ReactNode[] {
     i++;
   }
   return out;
+}
+
+// Grouping key: literals and parameters become ?, comments and extra whitespace go,
+// and an IN list of only values becomes one ?, so a query run in a loop lands on one
+// row however many ids each run passed. One pass, so a quote or paren inside a
+// string can't throw the IN collapse off.
+const SHAPE = /(--[^\r\n]*|\/\*[\s\S]*?\*\/)|([Ee]'(?:[^'\\]|''|\\[\s\S])*'|[NnBbXx]?'(?:[^']|'')*'|\$([A-Za-z_]\w*)?\$[\s\S]*?\$\3\$)|("(?:[^"]|"")*"|\[[^\]]*\]|`[^`]*`|@@\w+)|(@\w+|(?<![:\w]):[A-Za-z_]\w*|\$\d+|\?|\b0x[0-9A-Fa-f]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_][\w$#]*)|(\s+)|([\s\S])/g;
+
+export function sqlShape(sql: string): string {
+  const toks: string[] = [];
+  const gap: boolean[] = [];
+  let sp = false;
+  let m: RegExpExecArray | null;
+  SHAPE.lastIndex = 0;
+  while ((m = SHAPE.exec(sql)) !== null) {
+    if (m[1] || m[7]) { sp = true; continue; }
+    toks.push(m[2] || m[5] ? '?' : m[0]);
+    gap.push(sp && toks.length > 1);
+    sp = false;
+  }
+  let out = '';
+  for (let i = 0; i < toks.length; i++) {
+    out += (gap[i] ? ' ' : '') + toks[i];
+    if (!/^in$/i.test(toks[i]) || toks[i + 1] !== '(') continue;
+    let j = i + 2;
+    while (toks[j] === '?' && toks[j + 1] === ',') j += 2;
+    if (toks[j] !== '?' || toks[j + 1] !== ')') continue;
+    out += (gap[i + 1] ? ' ' : '') + '(?)';
+    i = j + 1;
+  }
+  return out;
+}
+
+export interface SqlGroup {
+  shape: string;
+  queries: SqlQueryEntry[];
+  ms: number;
+}
+
+export function groupSql(queries: SqlQueryEntry[]): SqlGroup[] {
+  const by = new Map<string, SqlGroup>();
+  for (const q of queries) {
+    const shape = sqlShape(q.query);
+    let g = by.get(shape);
+    if (!g) by.set(shape, (g = { shape, queries: [], ms: 0 }));
+    g.queries.push(q);
+    g.ms += q.durationMs ?? q.executionTimeMs;
+  }
+  return [...by.values()].sort((a, b) => b.queries.length - a.queries.length || b.ms - a.ms);
 }
