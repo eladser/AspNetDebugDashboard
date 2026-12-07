@@ -31,6 +31,7 @@ export interface RequestEntry extends EntryBase {
   logs: LogEntry[];
   dumps: DumpEntry[];
   outgoingHttp: OutgoingHttpEntry[];
+  cacheOperations?: CacheEntry[];
   exception?: string | null;
   requestSize: number;
   responseSize: number;
@@ -63,6 +64,16 @@ export interface LogEntry extends EntryBase {
   exception?: string | null;
   threadId?: number | null;
   machineName?: string | null;
+}
+
+export interface CacheEntry extends EntryBase {
+  cache: 'memory' | 'distributed' | 'hybrid' | 'fusion';
+  provider?: string | null;
+  operation: 'get' | 'set' | 'remove' | 'get-or-create' | 'remove-tag';
+  key: string;
+  hit?: boolean | null;
+  durationMs?: number | null;
+  error?: string | null;
 }
 
 export interface OutgoingHttpEntry extends EntryBase {

@@ -6,7 +6,7 @@ import { Chip, CodeBlock, CopyButton, LevelTag, MethodTag, StatusCode } from '..
 import { groupSql, highlightSql, type SqlGroup } from '../sql';
 import { toCurl } from '../curl';
 import { JsonTree } from '../json';
-import { fmtMs, hasTimeline, nPlusOneGroups, totalOf } from '../timeline';
+import { cacheResult, fmtMs, hasTimeline, nPlusOneGroups, totalOf } from '../timeline';
 import { Timeline } from './Timeline';
 import { Replay } from './Replay';
 
@@ -70,7 +70,7 @@ function Tabs<T extends string>({
   );
 }
 
-type ReqTab = 'timeline' | 'summary' | 'headers' | 'request' | 'response' | 'sql' | 'http' | 'logs' | 'dumps';
+type ReqTab = 'timeline' | 'summary' | 'headers' | 'request' | 'response' | 'sql' | 'http' | 'cache' | 'logs' | 'dumps';
 
 // the SQL tab keeps the last view picked while you move between requests
 let sqlGrouped = false;
@@ -113,6 +113,9 @@ function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: D
   const logs = entry.logs ?? [];
   const dumps = entry.dumps ?? [];
   const outgoing = entry.outgoingHttp ?? [];
+  const cache = entry.cacheOperations ?? [];
+  const hits = cache.filter((c) => c.hit === true).length;
+  const misses = cache.filter((c) => c.hit === false).length;
   const groups = useMemo(() => groupSql(queries), [queries]);
   const nPlusOne = useMemo(() => nPlusOneGroups(queries)[0] ?? null, [queries]);
   const [grouped, setGrouped] = useState(sqlGrouped);
@@ -130,6 +133,7 @@ function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: D
     { id: 'response', label: 'Response' },
     { id: 'sql', label: 'SQL', n: queries.length },
     { id: 'http', label: 'HTTP', n: outgoing.length },
+    { id: 'cache', label: 'Cache', n: cache.length },
     { id: 'logs', label: 'Logs', n: logs.length },
     { id: 'dumps', label: 'Dumps', n: dumps.length },
   ];
@@ -147,6 +151,7 @@ function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: D
                 ['Status', <StatusCode code={entry.statusCode} />],
                 ['Duration', fmtDuration(totalOf(entry))],
                 ['SQL time', queries.length > 0 ? `${fmtDuration(sqlTotal)} across ${queries.length} queries` : null],
+                ['Cache', cache.length > 0 ? `${cache.length} calls, ${hits} hits, ${misses} misses` : null],
                 ['Time', fmtDateTime(entry.timestamp)],
                 ['URL', entry.url],
                 ['Query string', entry.queryString],
@@ -219,6 +224,28 @@ function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: D
                   {h.statusCode ? <StatusCode code={h.statusCode} /> : <span className="level error">ERR</span>}
                 </div>
               ))
+        )}
+
+        {tab === 'cache' && (
+          cache.length === 0
+            ? (
+              <div className="state-box">
+                <div>No cache calls during this request</div>
+                <div className="hint">IMemoryCache, IDistributedCache and HybridCache show up here after <code>AddDebugDashboardCache()</code>, called after your cache registrations. FusionCache needs no setup.</div>
+              </div>
+            )
+            : cache.map((c) => {
+                const res = cacheResult(c);
+                return (
+                  <div key={c.id} className="sub-row static" title={c.error ?? undefined}>
+                    <span className="cache-op">{c.operation}</span>
+                    <span className="grow">{c.key}</span>
+                    <span className="dim">{c.provider ?? c.cache}</span>
+                    <span className={`cache-res ${res}`}>{res}</span>
+                    <span>{fmtMs(c.durationMs ?? 0)}</span>
+                  </div>
+                );
+              })
         )}
 
         {tab === 'logs' && (

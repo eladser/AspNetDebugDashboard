@@ -1,8 +1,8 @@
-import type { RequestEntry, SqlQueryEntry } from './types';
+import type { CacheEntry, RequestEntry, SqlQueryEntry } from './types';
 import { fmtDuration } from './format';
 import { groupSql, type SqlGroup } from './sql';
 
-export type Lane = 'sql' | 'http' | 'log' | 'dump' | 'exception';
+export type Lane = 'sql' | 'http' | 'cache' | 'log' | 'dump' | 'exception';
 export type Interval = [number, number];
 
 export interface Row {
@@ -36,7 +36,7 @@ export function totalOf(r: RequestEntry): number {
 
 export function hasTimeline(r: RequestEntry): boolean {
   if (totalOf(r) <= 0) return false;
-  return [r.sqlQueries, r.outgoingHttp, r.logs, r.dumps].some((l) => (l ?? []).some(hasOff));
+  return [r.sqlQueries, r.outgoingHttp, r.cacheOperations, r.logs, r.dumps].some((l) => (l ?? []).some(hasOff));
 }
 
 export function unionMs(intervals: Interval[]): number {
@@ -90,6 +90,11 @@ export function breakdown(r: RequestEntry): Breakdown {
   };
 }
 
+export function cacheResult(c: CacheEntry): string {
+  if (c.error) return 'error';
+  return c.hit === true ? 'hit' : c.hit === false ? 'miss' : '';
+}
+
 function excType(text: string): string {
   const m = /^[^:\r\n]+/.exec(text.trim());
   return m ? m[0] : 'Exception';
@@ -120,6 +125,16 @@ export function buildRows(r: RequestEntry): Row[] {
       label: `${h.method} ${h.url}`,
       title: `${h.method} ${h.url} → ${st}\nDuration runs to the response headers, not the body`,
       warn: false,
+    });
+  }
+  for (const c of r.cacheOperations ?? []) {
+    if (!hasOff(c)) continue;
+    const res = cacheResult(c);
+    rows.push({
+      id: c.id, lane: 'cache', offset: c.startOffsetMs, dur: c.durationMs ?? 0,
+      label: `${c.operation} ${c.key}${res ? ` · ${res}` : ''}`,
+      title: `${c.operation} ${cut(c.key, 200)}${res ? ` → ${res}` : ''}${c.error ? `\n${c.error}` : ''}`,
+      warn: !!c.error,
     });
   }
   for (const l of r.logs ?? []) {

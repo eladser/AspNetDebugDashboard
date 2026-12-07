@@ -957,6 +957,12 @@ pre.code {
 .sql-n { flex: none; min-width: 46px; color: var(--faint); }
 .sql-n.warn { color: var(--warn); font-weight: 600; }
 .sub-row.sql-run { padding-left: 58px; font-size: 11.5px; }
+.sub-row.static { cursor: default; }
+.cache-op { flex: none; min-width: 96px; color: var(--faint); }
+.cache-res { flex: none; min-width: 34px; }
+.cache-res.hit { color: var(--ok); }
+.cache-res.miss { color: var(--warn); }
+.cache-res.error { color: var(--err); }
 
 .sub-row .grow {
   flex: 1;
@@ -1163,6 +1169,8 @@ pre.code {
 .tl-bar.dump { background: var(--ok); }
 .tl-bar.exception { background: var(--err); }
 .tl-bar.sql.warn { background: var(--warn); }
+.tl-bar.cache { background: var(--muted); }
+.tl-bar.cache.warn { background: var(--err); }
 .tl-bar.tick { top: -2px; height: 16px; }
 
 .tl-label {

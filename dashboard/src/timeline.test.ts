@@ -99,6 +99,31 @@ describe('nPlusOneGroups', () => {
   });
 });
 
+const cache = (key: string, off: number | null, hit: boolean | null, error: string | null = null) =>
+  ({ ...base(), cache: 'memory', operation: hit === null ? 'set' : 'get', key, hit, durationMs: 0.05,
+     error, startOffsetMs: off }) as NonNullable<RequestEntry['cacheOperations']>[number];
+
+describe('cache rows', () => {
+  it('puts cache calls on their own lane with the result in the label', () => {
+    const rows = buildRows(req({ cacheOperations: [cache('user:7', 30, false), cache('user:7', 40, null), cache('user:7', 5, true)] }));
+    expect(rows.map((r) => [r.lane, r.offset, r.label])).toEqual([
+      ['cache', 5, 'get user:7 · hit'],
+      ['cache', 30, 'get user:7 · miss'],
+      ['cache', 40, 'set user:7'],
+    ]);
+  });
+  it('marks a failed call', () => {
+    const [row] = buildRows(req({ cacheOperations: [cache('k', 1, null, 'RedisConnectionException')] }));
+    expect([row.warn, row.label, row.title]).toEqual([true, 'set k · error', 'set k → error\nRedisConnectionException']);
+  });
+  it('gives a request with only cache calls a timeline', () => {
+    expect(hasTimeline(req({ cacheOperations: [cache('k', 1, true)] }))).toBe(true);
+  });
+  it('treats a request from before cache capture as having none', () => {
+    expect(buildRows(req({ cacheOperations: undefined }))).toEqual([]);
+  });
+});
+
 describe('hasTimeline', () => {
   it('is false without offsets', () => {
     expect(hasTimeline(req({ sqlQueries: [sql('a', null, 5)], logs: [log(undefined)] }))).toBe(false);
