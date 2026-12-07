@@ -960,6 +960,8 @@ pre.code {
 .sub-row.static { cursor: default; }
 .cache-op { flex: none; min-width: 96px; color: var(--faint); }
 .cache-res { flex: none; min-width: 34px; }
+.cache-src { flex: none; min-width: 80px; text-align: right; }
+.cache-ms { flex: none; min-width: 58px; text-align: right; }
 .cache-res.hit { color: var(--ok); }
 .cache-res.miss { color: var(--warn); }
 .cache-res.error { color: var(--err); }

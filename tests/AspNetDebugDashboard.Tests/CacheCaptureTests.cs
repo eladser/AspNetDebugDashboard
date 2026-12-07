@@ -1,5 +1,6 @@
 using System.Buffers;
 using AspNetDebugDashboard.Core.Models;
+using AspNetDebugDashboard.Core.Services;
 using AspNetDebugDashboard.Extensions;
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Distributed;
@@ -401,6 +402,33 @@ public class HybridCaptureTests
         req.Done().Select(o => (o.Cache, o.Operation, o.Key)).Should().BeEquivalentTo(new[]
         {
             ("memory", "get", "inner"), ("memory", "set", "inner"), ("hybrid", "get-or-create", "outer"),
+        });
+    }
+
+    // With a cancelable token HybridCache queues the factory on the thread pool without the
+    // caller's ExecutionContext, which used to drop the request (and the SQL and logs inside).
+    [Fact]
+    public async Task A_factory_run_with_a_cancelable_token_keeps_the_request()
+    {
+        var sp = Sp();
+        var h = sp.GetRequiredService<HybridCache>();
+        var mem = sp.GetRequiredService<IMemoryCache>();
+        using var req = new CacheReq(sp.Ctx());
+        using var cts = new CancellationTokenSource();
+
+        string? seen = null;
+        await h.GetOrCreateAsync("outer", async _ =>
+        {
+            seen = DebugContext.Current.Value?.RequestId;
+            await Task.Yield();
+            mem.Set("inner", 1);
+            return 1;
+        }, cancellationToken: cts.Token);
+
+        seen.Should().Be(req.Id);
+        req.Done().Select(o => (o.Cache, o.Operation, o.Key)).Should().BeEquivalentTo(new[]
+        {
+            ("memory", "set", "inner"), ("hybrid", "get-or-create", "outer"),
         });
     }
 

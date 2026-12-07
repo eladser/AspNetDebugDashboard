@@ -1,4 +1,8 @@
 using AspNetDebugDashboard.Capture.Cache;
+using AspNetDebugDashboard.Core.Models;
+using AspNetDebugDashboard.Core.Services;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,12 +41,27 @@ public static class CacheServiceCollectionExtensions
     }
 
     // HybridCache skips its L2 when the distributed cache it finds is exactly a
-    // MemoryDistributedCache (the one MVC registers). A wrapper would make it use that as a
-    // real L2, so it stays as it is while a HybridCache is registered.
+    // MemoryDistributedCache (the one MVC registers). The stock one is built through RawProvider
+    // and still finds it, but a custom one would see the wrapper and use it as a real L2, so
+    // the memory cache stays as it is next to a custom HybridCache.
     internal static bool KeepsMemoryL2(IServiceCollection s)
     {
         var dist = LastIndex(s, typeof(IDistributedCache));
-        return dist >= 0 && s[dist].ImplementationType == typeof(MemoryDistributedCache) && HybridIndex(s) >= 0;
+        var h = HybridIndex(s);
+        return dist >= 0 && s[dist].ImplementationType == typeof(MemoryDistributedCache) && h >= 0 && !IsStockHybrid(s[h]);
+    }
+
+    internal static bool IsStockHybrid(ServiceDescriptor d) =>
+        d.ImplementationType?.FullName == "Microsoft.Extensions.Caching.Hybrid.Internal.DefaultHybridCache";
+
+    // Decided on first resolve, once options are bound. With the dashboard off (production, or
+    // CaptureCache = false) the app gets its own cache back instead of a wrapper. Without a web
+    // host there's nothing to ask, so it wraps.
+    private static bool CaptureOff(IServiceProvider sp)
+    {
+        var env = sp.GetService<IWebHostEnvironment>();
+        var cfg = sp.GetService<IOptions<DebugConfiguration>>()?.Value;
+        return env is not null && cfg is not null && !(cfg.CaptureCache && DebugDashboardAccess.IsActive(cfg, env));
     }
 
     // by name, since net8 has no HybridCache type to compile against
@@ -61,12 +80,13 @@ public static class CacheServiceCollectionExtensions
         // wrapped as it is and relies on the Quiet flag
         Wrap(services, typeof(HybridCache), (inner, owns, sp) =>
             new DebugHybridCache((HybridCache)inner, sp.GetRequiredService<CacheRecorder>(), owns),
-            facade: i >= 0 && services[i].ImplementationType is not null);
+            facade: i >= 0 && IsStockHybrid(services[i]));
 #else
-        // No HybridCache type to decorate here. The service is still rebuilt on the unwrapped
-        // caches so wrapping the other two doesn't change how it behaves.
-        var t = services.LastOrDefault(d => !d.IsKeyedService && d.ServiceType.FullName == HybridCacheTypeName)?.ServiceType;
-        if (t is not null) Wrap(services, t, (inner, _, _) => inner, facade: true, facadeOnly: true);
+        // No HybridCache type to decorate here. The stock service is still rebuilt on the
+        // unwrapped caches so wrapping the other two doesn't change how it behaves.
+        var i = HybridIndex(services);
+        if (i >= 0 && IsStockHybrid(services[i]))
+            Wrap(services, services[i].ServiceType, (inner, _, _) => inner, facade: true);
 #endif
     }
 
@@ -81,24 +101,23 @@ public static class CacheServiceCollectionExtensions
     internal static bool IsWrapped(ServiceDescriptor d) => d.ImplementationFactory?.Target is Marker;
 
     private static void Wrap(IServiceCollection services, Type type, Func<object, bool, IServiceProvider, object> wrap,
-        bool facade = false, bool facadeOnly = false)
+        bool facade = false)
     {
         var i = LastIndex(services, type);
         if (i < 0 || IsWrapped(services[i])) return;
 
         var d = services[i];
-        Func<IServiceProvider, object> make;
+        Func<IServiceProvider, object> plain, make;
         var owns = true;
-        if (facadeOnly && d.ImplementationType is null) return;
 
-        if (d.ImplementationInstance is { } inst) { make = _ => inst; owns = false; }
-        else if (d.ImplementationFactory is { } f) make = f;
-        else if (d.ImplementationType is { } it)
-            make = facade ? sp => ActivatorUtilities.CreateInstance(new RawProvider(sp), it) : sp => ActivatorUtilities.CreateInstance(sp, it);
+        if (d.ImplementationInstance is { } inst) { plain = _ => inst; owns = false; }
+        else if (d.ImplementationFactory is { } f) plain = f;
+        else if (d.ImplementationType is { } it) plain = sp => ActivatorUtilities.CreateInstance(sp, it);
         else return;
+        make = facade ? sp => ActivatorUtilities.CreateInstance(new RawProvider(sp), d.ImplementationType!) : plain;
 
         var o = owns;
-        services[i] = new ServiceDescriptor(type, new Marker(sp => wrap(make(sp), o, sp)).Create, d.Lifetime);
+        services[i] = new ServiceDescriptor(type, new Marker(sp => CaptureOff(sp) ? plain(sp) : wrap(make(sp), o, sp)).Create, d.Lifetime);
     }
 
     private sealed class Marker(Func<IServiceProvider, object> create)

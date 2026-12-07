@@ -162,21 +162,56 @@ public class CacheRegistrationTests
         typed.Invoking(c => c.Set("k", 1)).Should().Throw<ObjectDisposedException>();
     }
 
+    // The stock HybridCache gets the raw one through RawProvider, so the app's own calls can be
+    // wrapped. A custom HybridCache would see the wrapper and switch its L2 on.
     [Fact]
-    public void A_memory_distributed_cache_stays_unwrapped_when_hybrid_is_registered()
+    public void A_memory_distributed_cache_stays_unwrapped_only_next_to_a_custom_hybrid()
     {
-        var withHybrid = new ServiceCollection();
-        withHybrid.AddDistributedMemoryCache();
-        withHybrid.AddHybridCache();
-        withHybrid.AddDebugDashboardCache();
-        using (var sp = withHybrid.BuildServiceProvider())
-            sp.GetRequiredService<IDistributedCache>().Should().BeOfType<MemoryDistributedCache>();
-
-        var plain = new ServiceCollection();
-        plain.AddDistributedMemoryCache();
-        plain.AddDebugDashboardCache();
-        using (var sp = plain.BuildServiceProvider())
+        var stock = new ServiceCollection();
+        stock.AddDistributedMemoryCache();
+        stock.AddHybridCache();
+        stock.AddDebugDashboardCache();
+        using (var sp = stock.BuildServiceProvider())
             sp.GetRequiredService<IDistributedCache>().Should().BeAssignableTo<DebugDistributedCache>();
+
+        var custom = new ServiceCollection();
+        custom.AddDistributedMemoryCache();
+        custom.AddHybridCache();
+        custom.AddSingleton<HybridCache>(sp => ActivatorUtilities.CreateInstance<FakeHybrid>(sp));
+        custom.AddDebugDashboardCache();
+        using (var sp = custom.BuildServiceProvider())
+            sp.GetRequiredService<IDistributedCache>().Should().BeOfType<MemoryDistributedCache>();
+    }
+
+    private sealed class FakeHybrid : HybridCache
+    {
+        public override ValueTask<T> GetOrCreateAsync<TState, T>(string key, TState state, Func<TState, CancellationToken, ValueTask<T>> factory,
+            HybridCacheEntryOptions? options = null, IEnumerable<string>? tags = null, CancellationToken cancellationToken = default) => factory(state, cancellationToken);
+        public override ValueTask SetAsync<T>(string key, T value, HybridCacheEntryOptions? options = null, IEnumerable<string>? tags = null, CancellationToken cancellationToken = default) => default;
+        public override ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default) => default;
+        public override ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default) => default;
+    }
+
+    [Theory]
+    [InlineData("Production", true)]
+    [InlineData("Development", false)]
+    public void With_the_dashboard_off_the_app_gets_its_own_caches_back(string envName, bool captureCache)
+    {
+        var s = new ServiceCollection();
+        s.AddLogging();
+        var env = new Mock<IWebHostEnvironment>();
+        env.SetupGet(e => e.EnvironmentName).Returns(envName);
+        s.AddSingleton(env.Object);
+        s.Configure<DebugConfiguration>(c => c.CaptureCache = captureCache);
+        AppCaches(s);
+        s.AddDebugDashboardCache();
+
+        using var sp = s.BuildServiceProvider();
+        sp.GetRequiredService<IMemoryCache>().Should().BeOfType<MemoryCache>();
+        sp.GetRequiredService<IDistributedCache>().Should().NotBeAssignableTo<DebugDistributedCache>();
+#if NET9_0_OR_GREATER
+        sp.GetRequiredService<HybridCache>().Should().NotBeOfType<DebugHybridCache>();
+#endif
     }
 
     // MVC always registers a MemoryDistributedCache. HybridCache only keeps its L2 off while it

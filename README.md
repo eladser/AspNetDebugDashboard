@@ -198,9 +198,13 @@ Every `IMemoryCache`, `IDistributedCache` (Redis, SQL Server, in-memory) and `Hy
 
 Gets, sets and removes are recorded, plus `GetOrCreateAsync` and tag removal on `HybridCache` (a get-or-create is a hit unless your factory ran). Keys are cut at 200 characters and each request keeps its first `MaxCacheEntriesPerRequest` (500) operations. Not recorded: non-string keys on `IMemoryCache` (that's EF Core's own model cache), `IDistributedCache.Refresh` (the session middleware calls it on every request), and anything outside a request. `HybridCache`'s own reads and writes against `IMemoryCache` and its L2 aren't listed again under memory or distributed.
 
-If you use `HybridCache` with no Redis, the `MemoryDistributedCache` that MVC registers is left unwrapped, since `HybridCache` would otherwise start using it as a second-level cache. Calls to it directly (the session store, say) aren't recorded in that setup.
+SQL, logs and HTTP calls made inside a `HybridCache` factory stay on the request, so a miss shows the query it ran. Without `AddDebugDashboardCache()` they get lost whenever you pass a cancellation token, because `HybridCache` then runs the factory on the thread pool without the request's context.
+
+![A HybridCache miss on the timeline, with the query its factory ran](https://raw.githubusercontent.com/eladser/AspNetDebugDashboard/main/docs/images/cache-timeline.png)
 
 On .NET 8 the memory and distributed caches are captured, but `HybridCache` isn't: wrapping it needs a package the dashboard doesn't reference. Its own calls still stay out of the list.
+
+Nothing is wrapped when the dashboard is off (outside `AllowedEnvironments`, or `CaptureCache = false`), so production gets its own cache types back. While it's on, `IMemoryCache` resolves to a wrapper, so code that casts it to `MemoryCache` (to call `Compact`, say) gets null.
 
 FusionCache needs no call. The dashboard listens to the activities it emits, so named caches show up with their name, and its internal `__fc:` keys are dropped. Turn all cache capture off with `CaptureCache = false`.
 
@@ -210,8 +214,8 @@ FusionCache needs no call. The dashboard listens to the activities it emits, so 
 |---|---|
 | **Overview** | totals, error rate, status/method distribution, slowest requests and queries |
 | **Performance** | req/min, avg, median, P95/P99, error rate, slowest endpoints (last hour) |
-| **Requests** | sortable table with duration bars; detail has Timeline / Summary / Headers / Request / Response / SQL / HTTP / Logs / Dumps tabs, a **copy-as-cURL** button, and **Replay** to resend the request (edited or not) and compare the two |
-| **Timeline** | first tab in request detail: SQL, outgoing HTTP, logs, and dumps on one time axis, with SQL / HTTP / app time and repeated queries marked |
+| **Requests** | sortable table with duration bars; detail has Timeline / Summary / Headers / Request / Response / SQL / HTTP / Cache / Logs / Dumps tabs, a **copy-as-cURL** button, and **Replay** to resend the request (edited or not) and compare the two |
+| **Timeline** | first tab in request detail: SQL, outgoing HTTP, cache calls, logs, and dumps on one time axis, with SQL / HTTP / app time and repeated queries marked |
 | **Queries** | full SQL with syntax highlighting, parameters, timing; slow queries flagged; an **N+1 warning** appears when one request runs the same query 3+ times; the request's SQL tab can group queries that differ only in their values into one row with a count and total time |
 | **Outgoing** | HTTP calls your app made: method, URL, status, timing, request and response headers, bodies if enabled; failed-only and host filters |
 | **Logs** | level, category, structured properties, stack traces |

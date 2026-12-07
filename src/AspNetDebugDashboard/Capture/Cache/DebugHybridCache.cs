@@ -11,6 +11,24 @@ internal sealed class DebugHybridCache(HybridCache inner, CacheRecorder rec, boo
 
     private sealed class Ran { public bool Value; }
 
+    private sealed class FactoryCall<TState, T>(TState state, Func<TState, CancellationToken, ValueTask<T>> factory, Ran ran, ExecutionContext? ec)
+    {
+        private ValueTask<T> _task;
+        private CancellationToken _ct;
+
+        public ValueTask<T> Invoke(CancellationToken ct)
+        {
+            ran.Value = true;
+            if (ec is null) return factory(state, ct);
+            _ct = ct;
+            // the factory's continuations keep the context it started in
+            ExecutionContext.Run(ec, static o => ((FactoryCall<TState, T>)o!).Run(), this);
+            return _task;
+        }
+
+        private void Run() => _task = factory(state, _ct);
+    }
+
     public override async ValueTask<T> GetOrCreateAsync<TState, T>(string key, TState state,
         Func<TState, CancellationToken, ValueTask<T>> factory, HybridCacheEntryOptions? options = null,
         IEnumerable<string>? tags = null, CancellationToken cancellationToken = default)
@@ -19,19 +37,16 @@ internal sealed class DebugHybridCache(HybridCache inner, CacheRecorder rec, boo
         if (!m.IsActive) return await inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken).ConfigureAwait(false);
 
         var ran = new Ran();
+        // HybridCache runs the factory on a work item that doesn't carry the caller's
+        // ExecutionContext, so the SQL, logs and HTTP calls inside it would lose their request.
+        // Captured before Quiet goes on, so the factory's own cache calls are recorded too.
+        var call = new FactoryCall<TState, T>(state, factory, ran, ExecutionContext.Capture());
         var prev = CacheRecorder.Quiet.Value;
         CacheRecorder.Quiet.Value = CacheRecorder.Hidden;
         try
         {
-            var r = await inner.GetOrCreateAsync(key, (state, factory, ran, prev), static (s, ct) =>
-            {
-                s.ran.Value = true;
-                // the app's own factory may read other caches, and those calls are real
-                var was = CacheRecorder.Quiet.Value;
-                CacheRecorder.Quiet.Value = s.prev;
-                try { return s.factory(s.state, ct); }
-                finally { CacheRecorder.Quiet.Value = was; }
-            }, options, tags, cancellationToken).ConfigureAwait(false);
+            var r = await inner.GetOrCreateAsync(key, call, static (c, ct) => c.Invoke(ct),
+                options, tags, cancellationToken).ConfigureAwait(false);
             CacheRecorder.Quiet.Value = prev;
             rec.End(m, "hybrid", null, "get-or-create", key, !ran.Value);
             return r;

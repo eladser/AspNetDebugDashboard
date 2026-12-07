@@ -240,9 +240,9 @@ function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: D
                   <div key={c.id} className="sub-row static" title={c.error ?? undefined}>
                     <span className="cache-op">{c.operation}</span>
                     <span className="grow">{c.key}</span>
-                    <span className="dim">{c.provider ?? c.cache}</span>
+                    <span className="dim cache-src">{c.provider ?? c.cache}</span>
                     <span className={`cache-res ${res}`}>{res}</span>
-                    <span>{fmtMs(c.durationMs ?? 0)}</span>
+                    <span className="cache-ms">{fmtMs(c.durationMs ?? 0)}</span>
                   </div>
                 );
               })
