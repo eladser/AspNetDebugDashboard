@@ -953,6 +953,11 @@ pre.code {
 .sub-row:hover { color: var(--text); }
 .sub-row:last-child { border-bottom: 0; }
 
+.sql-view { display: flex; gap: 6px; margin-bottom: 8px; }
+.sql-n { flex: none; min-width: 46px; color: var(--faint); }
+.sql-n.warn { color: var(--warn); font-weight: 600; }
+.sub-row.sql-run { padding-left: 58px; font-size: 11.5px; }
+
 .sub-row .grow {
   flex: 1;
   overflow: hidden;

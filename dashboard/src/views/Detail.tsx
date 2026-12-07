@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { DumpEntry, ExceptionEntry, LogEntry, OutgoingHttpEntry, RequestEntry, SqlQueryEntry } from '../types';
 import { fmtBytes, fmtDateTime, fmtDuration, prettyBody } from '../format';
-import { CodeBlock, CopyButton, LevelTag, MethodTag, StatusCode } from '../ui';
-import { highlightSql } from '../sql';
+import { Chip, CodeBlock, CopyButton, LevelTag, MethodTag, StatusCode } from '../ui';
+import { groupSql, highlightSql, type SqlGroup } from '../sql';
 import { toCurl } from '../curl';
 import { JsonTree } from '../json';
-import { hasTimeline, nPlusOneGroups, totalOf } from '../timeline';
+import { fmtMs, hasTimeline, nPlusOneGroups, totalOf } from '../timeline';
 import { Timeline } from './Timeline';
 import { Replay } from './Replay';
 
@@ -72,13 +72,54 @@ function Tabs<T extends string>({
 
 type ReqTab = 'timeline' | 'summary' | 'headers' | 'request' | 'response' | 'sql' | 'http' | 'logs' | 'dumps';
 
+// the SQL tab keeps the last view picked while you move between requests
+let sqlGrouped = false;
+
+function SqlGroups({ groups, onOpen }: { groups: SqlGroup[]; onOpen: (ref: DetailRef) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <>
+      {groups.map((g) => {
+        const many = g.queries.length > 1;
+        return (
+          <div key={g.shape}>
+            <div
+              className="sub-row"
+              onClick={() => (many ? setOpen(open === g.shape ? null : g.shape) : onOpen({ kind: 'query', id: g.queries[0].id }))}
+            >
+              <span className={`sql-n${g.queries.length >= 3 ? ' warn' : ''}`}>{many ? `${open === g.shape ? '▾' : '▸'} ×${g.queries.length}` : '×1'}</span>
+              <span className="grow" title={g.shape}>{g.shape}</span>
+              <span className={g.queries.some((q) => q.isSlowQuery) ? 'level warning' : undefined}>{fmtMs(g.ms)}</span>
+            </div>
+            {open === g.shape && g.queries.map((q) => {
+              const vals = Object.entries(q.parameters ?? {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+              return (
+                <div key={q.id} className="sub-row sql-run" onClick={() => onOpen({ kind: 'query', id: q.id })}>
+                  <span className="grow">{vals || q.query}</span>
+                  <span className={q.isSlowQuery ? 'level warning' : undefined}>{fmtMs(q.durationMs ?? q.executionTimeMs)}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: DetailRef) => void }) {
   const [tab, setTab] = useState<ReqTab>(hasTimeline(entry) ? 'timeline' : 'summary');
   const queries = entry.sqlQueries ?? [];
   const logs = entry.logs ?? [];
   const dumps = entry.dumps ?? [];
   const outgoing = entry.outgoingHttp ?? [];
+  const groups = useMemo(() => groupSql(queries), [queries]);
   const nPlusOne = useMemo(() => nPlusOneGroups(queries)[0] ?? null, [queries]);
+  const [grouped, setGrouped] = useState(sqlGrouped);
+  const pickView = (v: boolean) => {
+    sqlGrouped = v;
+    setGrouped(v);
+  };
   const sqlTotal = queries.reduce((s, q) => s + q.executionTimeMs, 0);
 
   const tabs: { id: ReqTab; label: string; n?: number }[] = [
@@ -144,17 +185,25 @@ function RequestDetail({ entry, onOpen }: { entry: RequestEntry; onOpen: (ref: D
             {nPlusOne && (
               <div className="banner">
                 <div>
-                  <div className="b-title">Possible N+1: identical query ran {nPlusOne.count}×</div>
-                  <div className="b-sub">{nPlusOne.query.slice(0, 120)}{nPlusOne.query.length > 120 ? '…' : ''}</div>
+                  <div className="b-title">Possible N+1: the same query ran {nPlusOne.queries.length}×</div>
+                  <div className="b-sub">{nPlusOne.shape.slice(0, 120)}{nPlusOne.shape.length > 120 ? '…' : ''}</div>
                 </div>
+              </div>
+            )}
+            {queries.length > 1 && (
+              <div className="sql-view">
+                <Chip label="All queries" on={!grouped} onClick={() => pickView(false)} />
+                <Chip label={`Grouped · ${groups.length}`} on={grouped} onClick={() => pickView(true)} />
               </div>
             )}
             {queries.length === 0
               ? <div className="state-box"><div>No queries ran during this request</div></div>
+              : grouped
+              ? <SqlGroups groups={groups} onOpen={onOpen} />
               : queries.map((q) => (
                   <div key={q.id} className="sub-row" onClick={() => onOpen({ kind: 'query', id: q.id })}>
                     <span className="grow">{q.query}</span>
-                    <span className={q.isSlowQuery ? 'level warning' : undefined}>{fmtDuration(q.executionTimeMs)}</span>
+                    <span className={q.isSlowQuery ? 'level warning' : undefined}>{fmtMs(q.durationMs ?? q.executionTimeMs)}</span>
                   </div>
                 ))}
           </>

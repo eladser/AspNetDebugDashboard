@@ -4,7 +4,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Added
+- Grouped view in a request's SQL tab. Queries that differ only in their values share one row, with how many times they ran and their total time. Expand a row to see each run's parameter values and time. The tab remembers which view you picked while you move between requests.
+
 ### Changed
+- The N+1 warning and the timeline's `×N` treat queries that differ only in their values as the same query. Literals and parameters are swapped for `?`, comments and extra whitespace are ignored, and an `IN` list of values counts as one value, so `IN (@p0, @p1)` and `IN (@p0, @p1, @p2)` match. Before, only queries with exactly the same text matched, which missed a loop over inline values or over `IN` lists of different lengths.
 - `AspNetDebugDashboard.Aspire` 1.0.1: the NuGet package is tagged `hosting` and `integration`, so the aspire.dev integrations gallery lists it as a hosting integration. No code changes.
 
 ## [2.7.0] - 2026-12-02

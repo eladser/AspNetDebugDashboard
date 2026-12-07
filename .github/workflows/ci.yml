@@ -48,6 +48,10 @@ jobs:
             (cd "$ui" && npm ci && npm run build)
           done
 
+      - name: Test dashboard UI
+        run: npm test
+        working-directory: dashboard
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |

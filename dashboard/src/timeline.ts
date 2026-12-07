@@ -1,5 +1,6 @@
 import type { RequestEntry, SqlQueryEntry } from './types';
 import { fmtDuration } from './format';
+import { groupSql, type SqlGroup } from './sql';
 
 export type Lane = 'sql' | 'http' | 'log' | 'dump' | 'exception';
 export type Interval = [number, number];
@@ -57,13 +58,8 @@ export function clampPct(offset: number, duration: number, total: number): { lef
   return { left: (s * 100) / total, width: ((e - s) * 100) / total };
 }
 
-export function nPlusOneGroups(queries: SqlQueryEntry[]): { query: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const q of queries) counts.set(q.query, (counts.get(q.query) ?? 0) + 1);
-  return [...counts]
-    .filter(([, count]) => count >= 3)
-    .map(([query, count]) => ({ query, count }))
-    .sort((a, b) => b.count - a.count);
+export function nPlusOneGroups(queries: SqlQueryEntry[]): SqlGroup[] {
+  return groupSql(queries).filter((g) => g.queries.length >= 3);
 }
 
 function lanes(r: RequestEntry) {
@@ -102,7 +98,8 @@ function excType(text: string): string {
 export function buildRows(r: RequestEntry): Row[] {
   const total = totalOf(r);
   const rows: Row[] = [];
-  const groups = new Map(nPlusOneGroups(r.sqlQueries ?? []).map((g) => [g.query, g.count]));
+  const groupOf = new Map<string, SqlGroup>();
+  for (const g of nPlusOneGroups(r.sqlQueries ?? [])) for (const q of g.queries) groupOf.set(q.id, g);
 
   for (const q of r.sqlQueries ?? []) {
     if (!hasOff(q)) continue;
@@ -111,7 +108,7 @@ export function buildRows(r: RequestEntry): Row[] {
       id: q.id, lane: 'sql', offset: q.startOffsetMs, dur,
       label: cut(q.query.replace(/\s+/g, ' '), 80),
       title: cut(q.query, 200),
-      warn: q.isSlowQuery || groups.has(q.query),
+      warn: q.isSlowQuery || groupOf.has(q.id),
     });
   }
   for (const h of r.outgoingHttp ?? []) {
@@ -137,13 +134,12 @@ export function buildRows(r: RequestEntry): Row[] {
 
   rows.sort((a, b) => a.offset - b.offset);
 
-  const seen = new Set<string>();
-  const byId = new Map((r.sqlQueries ?? []).map((q) => [q.id, q.query]));
+  const seen = new Set<SqlGroup>();
   for (const row of rows) {
-    const text = row.lane === 'sql' ? byId.get(row.id) : undefined;
-    if (text === undefined || !groups.has(text) || seen.has(text)) continue;
-    seen.add(text);
-    row.nPlusOne = groups.get(text);
+    const g = row.lane === 'sql' ? groupOf.get(row.id) : undefined;
+    if (!g || seen.has(g)) continue;
+    seen.add(g);
+    row.nPlusOne = g.queries.length;
   }
 
   if (r.exception) {
