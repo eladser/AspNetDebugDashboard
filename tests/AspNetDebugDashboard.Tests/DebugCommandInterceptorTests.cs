@@ -89,9 +89,7 @@ public class DebugCommandInterceptorTests
 
         await RunQueryAsync(provider);
 
-        var storage = provider.GetRequiredService<IDebugStorage>();
-        var queries = await storage.GetSqlQueriesAsync(new DebugFilter());
-        queries.Items.Should().NotBeEmpty();
+        (await StoredQueries(provider)).Should().NotBeEmpty();
     }
 
     [Fact]
@@ -101,9 +99,20 @@ public class DebugCommandInterceptorTests
 
         await RunQueryAsync(provider);
 
+        (await StoredQueries(provider)).Should().NotBeEmpty();
+    }
+
+    // queries are stored on a background task, so give it a moment on a busy machine
+    private static async Task<IList<SqlQueryEntry>> StoredQueries(IServiceProvider provider)
+    {
         var storage = provider.GetRequiredService<IDebugStorage>();
-        var queries = await storage.GetSqlQueriesAsync(new DebugFilter());
-        queries.Items.Should().NotBeEmpty();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            var items = (await storage.GetSqlQueriesAsync(new DebugFilter())).Items;
+            if (items.Count > 0 || sw.ElapsedMilliseconds > 5000) return items;
+            await Task.Delay(25);
+        }
     }
 
     [Fact]
